@@ -17,6 +17,7 @@
     xpPerKill: { slime: 20, golem: 40, wyvern: 80 },
     xpNext: 100,              // レベルアップに必要な経験値（以降 +50ずつ）
     levelBuff: 0.10,          // Lvごとに攻撃・HP +10%
+    maxMonstersPerSide: 15,   // 生存中のモンスターは1陣営あたり最大15体まで（重さ対策）
     // ステージ「雨」の補正（大輝の例のまま）
     stage: 'rain',
     rainCostMult: { slime: 1.5 },   // 水スライムの生成コスト 1.5倍
@@ -74,11 +75,33 @@
 
   function unlockedAt(state, kind) { return state.time >= CONFIG.unlockAt[kind]; }
 
+  // 生存中のモンスター数（陣営ごと）。倒れたものは monsters から抜けるので、
+  // この数がそのまま生存数。15体上限の判定に使う。
+  function countMonsters(state, side) {
+    var n = 0;
+    state.monsters.forEach(function (m) { if (m.side === side) n++; });
+    return n;
+  }
+
   function canSummon(state, kind) {
-    return !state.over && unlockedAt(state, kind) && state.energy >= costOf(state, kind);
+    return !state.over && unlockedAt(state, kind) && state.energy >= costOf(state, kind) &&
+      countMonsters(state, 'own') < CONFIG.maxMonstersPerSide;
+  }
+
+  // その陣営が今呼べるモンスターの種類。敵AIの選択（index.html）が使う。
+  // 解放済み・コストを払える・上限未満のものだけを返す。
+  function summonableKinds(state, side) {
+    if (state.over) return [];
+    var energy = side === 'enemy' ? state.enemyEnergy : state.energy;
+    if (countMonsters(state, side) >= CONFIG.maxMonstersPerSide) return [];
+    return ['slime', 'golem', 'wyvern'].filter(function (k) {
+      return unlockedAt(state, k) && energy >= costOf(state, k);
+    });
   }
 
   function summon(state, side, kind) {
+    // 上限到達時は失敗。エネルギーは消費しない（両陣営共通）。
+    if (countMonsters(state, side) >= CONFIG.maxMonstersPerSide) return null;
     if (side === 'own') {
       if (!canSummon(state, kind)) return null;
       state.energy -= costOf(state, kind);
@@ -151,10 +174,10 @@
       }
     }
 
-    // 敵AI：ためたエネルギーで、解放済みの一番強いモンスターを呼ぶ
-    if (state.enemyEnergy >= costOf(state, 'wyvern') && unlockedAt(state, 'wyvern')) summon(state, 'enemy', 'wyvern');
-    else if (state.enemyEnergy >= costOf(state, 'golem') && unlockedAt(state, 'golem')) summon(state, 'enemy', 'golem');
-    else if (state.enemyEnergy >= costOf(state, 'slime')) summon(state, 'enemy', 'slime');
+    // 敵AIの召喚はここではやらない。index.html が1〜2.5秒ごとに
+    // summonableKinds からランダムに1種類選んで呼ぶ（選択は描画側の仕事）。
+    // 毎ティック最強を買う方式だと、無料設定と合わさってモンスターが
+    // 増えすぎて重くなるため。
 
     // モンスターの移動と攻撃
     var dead = [];
@@ -260,6 +283,7 @@
     CONFIG: CONFIG, MONSTER_STATS: MONSTER_STATS,
     createGame: createGame, tick: tick, summon: summon, canSummon: canSummon,
     costOf: costOf, damageOf: damageOf, unlockedAt: unlockedAt,
+    countMonsters: countMonsters, summonableKinds: summonableKinds,
     shoot: shoot, setPlayerPos: setPlayerPos, enemyShoot: enemyShoot, hurtPlayer: hurtPlayer,
     gainXp: gainXp, timeLeft: timeLeft, buff: buff
   };
