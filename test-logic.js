@@ -52,7 +52,7 @@ assert.ok(e0);
 assert.strictEqual(L.shoot(g, { type: 'monster', id: e0.id }), false, 'out of range from spawn (z=32 to z=-30)');
 L.setPlayerPos(g, 0, 0); // 前線に出る
 var e = e0;
-g.enemyEnergy = 0; // このあと敵AIの召喚を止めて邪魔させない
+g.enemyEnergy = 0; // このあと敵モンスターが増えて邪魔しないように
 L.shoot(g, { type: 'monster', id: e.id });
 assert.strictEqual(e.hp, 30, 'slime 40 - gun 10');
 assert.strictEqual(L.shoot(g, { type: 'monster', id: e.id }), false, 'gun cooldown blocks instant re-fire');
@@ -89,16 +89,33 @@ L.tick(g, 5);
 assert.strictEqual(g.player.alive, true);
 assert.strictEqual(g.player.hp, 100);
 
-// 9. 敵AI：時間経過で自分も召喚してくる
+// 9. 敵AIの召喚は index.html が summonableKinds からランダムに選ぶ。
+// ロジック側は「今呼べる種類」を返すだけ。15秒後（ゴーレム解放済み）は
+// スライムとゴーレムが呼べて、ワイバーンはまだ呼べない。
 g = fresh();
 L.tick(g, 15); // エネルギー 20+15=35、ゴーレム解放済み（10s）
+var kinds = L.summonableKinds(g, 'enemy');
+assert.ok(kinds.indexOf('slime') >= 0 && kinds.indexOf('golem') >= 0, 'enemy can summon slime+golem: ' + kinds);
+assert.strictEqual(kinds.indexOf('wyvern'), -1, 'wyvern not yet unlocked');
+var em0 = L.summon(g, 'enemy', kinds[0]);
+assert.ok(em0 && em0.side === 'enemy');
 assert.ok(g.enemySummons > 0, 'enemy AI summoned: ' + g.enemySummons);
-assert.ok(g.monsters.some(function (x) { return x.side === 'enemy'; }));
 
 // 10. モンスターが本丸まで歩いて殴る（30秒フルシミュレーションが終わる）
+// 敵AIの召喚はブラウザ側（index.html）が行うので、ロジックだけの放置では
+// モンスターは出ず、本丸は無傷のまま時間切れの引き分けになる。
 g = fresh();
 for (var t = 0; t < 30; t++) L.tick(g, 1);
 assert.strictEqual(g.over, true, 'game ends within 30s, result=' + g.result);
+assert.strictEqual(g.result, 'draw', 'idle pure-logic game is a draw (no AI in tick)');
+// ブラウザ側のAIを模した召喚を入れると試合が動く
+g = fresh();
+for (var t = 0; t < 30; t++) {
+  L.tick(g, 1);
+  var ks = L.summonableKinds(g, 'enemy');
+  if (ks.length) L.summon(g, 'enemy', ks[0]);
+}
+assert.strictEqual(g.over, true, 'game with AI summons ends within 30s, result=' + g.result);
 assert.ok(['win', 'lose', 'draw'].indexOf(g.result) >= 0);
 
 // 11. レベルは陣営ごと：自分がレベルアップしても敵モンスターは強くならない。敵が倒すと敵もレベルアップ
@@ -135,7 +152,39 @@ var wm = L.summon(g, 'own', 'wyvern');
 assert.ok(wm && wm.kind === 'wyvern', 'wyvern summoned with 0 energy after unlock');
 assert.strictEqual(g.energy, 0, 'no energy spent on free wyvern');
 
-console.log('ALL LOGIC TESTS PASSED (12 groups)');
+// 13. モンスター上限：1陣営あたり最大15体まで。16体目は失敗し、
+// エネルギーは消費しない。倒れて空きができたらまた出せる。
+g = fresh();
+for (var i = 0; i < 15; i++) {
+  g.energy = 100;
+  assert.ok(L.summon(g, 'own', 'slime'), 'own slime ' + (i + 1) + ' summoned');
+}
+assert.strictEqual(L.countMonsters(g, 'own'), 15, 'own has 15 monsters');
+assert.strictEqual(L.summonableKinds(g, 'own').length, 0, 'no summonable kinds at cap');
+g.energy = 100;
+assert.strictEqual(L.summon(g, 'own', 'slime'), null, '16th own summon fails');
+assert.strictEqual(g.energy, 100, 'no energy spent on failed summon');
+assert.strictEqual(L.canSummon(g, 'slime'), false, 'canSummon false at cap');
+// 敵側も同じ上限
+g = fresh();
+for (var j = 0; j < 15; j++) {
+  g.enemyEnergy = 100;
+  assert.ok(L.summon(g, 'enemy', 'slime'), 'enemy slime ' + (j + 1) + ' summoned');
+}
+assert.strictEqual(L.countMonsters(g, 'enemy'), 15, 'enemy has 15 monsters');
+g.enemyEnergy = 100;
+assert.strictEqual(L.summon(g, 'enemy', 'slime'), null, '16th enemy summon fails');
+assert.strictEqual(g.enemyEnergy, 100, 'no enemy energy spent on failed summon');
+// 倒れて空きができたらまた出せる（銃で1体倒す）
+var target = g.monsters[0];
+L.setPlayerPos(g, target.x, target.z);
+for (var s = 0; s < 4; s++) { L.tick(g, 0.3); L.shoot(g, { type: 'monster', id: target.id }); }
+assert.strictEqual(L.countMonsters(g, 'enemy'), 14, 'one enemy slime died, 14 left');
+g.enemyEnergy = 100;
+assert.ok(L.summon(g, 'enemy', 'slime'), 'summon works again after a death');
+assert.strictEqual(L.countMonsters(g, 'enemy'), 15, 'back to 15');
+
+console.log('ALL LOGIC TESTS PASSED (13 groups)');
 var sg = fresh();
 for (var t = 0; t < 30; t++) L.tick(sg, 1);
 console.log('sample full game: result=' + sg.result +
