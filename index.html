@@ -487,9 +487,9 @@
   }
   // 実モデルがあればそれを使い、なければ仮の形。GLBの正面は -Z なので、
   // 自軍はそのまま（敵＝-Z方向を向く）、敵軍は180度回して +Z を向かせる。
-  // ワイバーンは大きく（2.6倍）して高く浮かせる。モーション用に
+  // ワイバーンは大きく（3.6倍）して高く浮かせる。モーション用に
   // 内側のモデルを userData.model に、浮かせる高さを userData.hover に残す。
-  var WYVERN_SCALE = 2.6, WYVERN_HOVER = 1.9;
+  var WYVERN_SCALE = 3.6, WYVERN_HOVER = 2.6;
   function makeMonsterGroup(m) {
     var tpl = glbTemplates[m.kind], g = new THREE.Group(), model;
     if (m.kind === 'wyvern' && tpl) {
@@ -506,6 +506,7 @@
         if (clip) {
           var mixer = new THREE.AnimationMixer(model);
           mixer.clipAction(clip).play();
+          mixer.timeScale = 0.8; // 大きな翼はゆっくりはばたく方が重く見える
           g.userData.mixer = mixer;
         }
         g.rotation.y = m.side === 'enemy' ? Math.PI : 0;
@@ -544,7 +545,7 @@
   var fires = [];
   var fireGeo = new THREE.SphereGeometry(0.13, 6, 5);
   function spawnFire(m, d) {
-    var mouth = new THREE.Vector3(m.x + d.x * 2.3, 2.4, m.z + d.z * 2.3);
+    var mouth = new THREE.Vector3(m.x + d.x * 3.5, 4.1, m.z + d.z * 3.5); // 9回目版の頭の位置に合わせた（口先 y0.43・z-0.97 ×3.6倍＋ホバー2.6）
     var target;
     if (d.foe) target = new THREE.Vector3(d.foe.x, 1.0, d.foe.z);
     else target = new THREE.Vector3(0, 2, m.side === 'own' ? -38 : 38);
@@ -637,7 +638,7 @@
       var lunge = 0;
       if (a.attackT < 0.5 && (m.kind === 'slime' || m.kind === 'wyvern')) {
         var k = a.attackT / 0.5;
-        lunge = Math.sin(k * Math.PI) * (m.kind === 'wyvern' ? 1.6 : 1.1);
+        lunge = Math.sin(k * Math.PI) * (m.kind === 'wyvern' ? 2.2 : 1.1);
       }
       g.position.set(m.x + a.dirX * lunge, 0, m.z + a.dirZ * lunge);
       var model = g.userData.model, hover = g.userData.hover || 0;
@@ -758,6 +759,7 @@
     fires.forEach(function (f) { scene.remove(f.mesh); f.mesh.material.dispose(); });
     fires.length = 0;
     state = L.createGame();
+    enemySummonTimer = 1.5;
     resetPlayer();
     setAds(false);
     document.getElementById('end').classList.add('hidden');
@@ -885,9 +887,10 @@
     if (state.over || !state.player.alive) return;
     var m = L.summon(state, 'own', kind);
     if (!m) {
-      var why = !L.unlockedAt(state, kind)
-        ? kindName(kind) + 'はまだ呼べないよ（' + Math.ceil(L.CONFIG.unlockAt[kind] - state.time) + '秒後）'
-        : 'エネルギーが足りないよ';
+      var why;
+      if (L.countMonsters(state, 'own') >= L.CONFIG.maxMonstersPerSide) why = 'モンスターは最大15体までだよ';
+      else if (!L.unlockedAt(state, kind)) why = kindName(kind) + 'はまだ呼べないよ（' + Math.ceil(L.CONFIG.unlockAt[kind] - state.time) + '秒後）';
+      else why = 'エネルギーが足りないよ';
       showMsg(why);
     }
   }
@@ -920,7 +923,9 @@
     document.querySelectorAll('.sum').forEach(function (el) {
       var k = el.getAttribute('data-kind');
       var c = L.costOf(state, k);
-      el.querySelector('.cost').textContent = c === 0 ? 'コスト 無料' : 'コスト ' + c;
+      // 上限（1陣営15体）に達したら分かる表示にする（ボタンも薄くなる）
+      var atCap = L.countMonsters(state, 'own') >= L.CONFIG.maxMonstersPerSide;
+      el.querySelector('.cost').textContent = atCap ? '最大15体' : (c === 0 ? 'コスト 無料' : 'コスト ' + c);
       el.classList.toggle('locked', !L.canSummon(state, k));
     });
     var log = state.log.slice(-3).join('<br>');
@@ -928,7 +933,7 @@
   }
 
   // ---- メインループ ----
-  var last = performance.now(), aiTimer = 0;
+  var last = performance.now(), aiTimer = 0, enemySummonTimer = 1.5;
   function loop(now) {
     requestAnimationFrame(loop);
     var dt = Math.min(0.05, (now - last) / 1000);
@@ -986,6 +991,16 @@
           tracer.material.opacity = 0.9;
           tracerUntil = now + 120;
         }
+      }
+      // 敵AIの召喚：1〜2.5秒ごとに試行し、呼べる種類の中からランダムに
+      // 1種類出す。毎ティック最強固定だった頃は、無料設定と合わさって
+      // モンスターが増えすぎて重くなっていた。上限（1陣営15体）は
+      // game-logic.js の summon が守るので、ここでは選ぶだけ。
+      enemySummonTimer -= dt;
+      if (enemySummonTimer <= 0) {
+        enemySummonTimer = 1 + Math.random() * 1.5;
+        var kinds = L.summonableKinds(state, 'enemy');
+        if (kinds.length) L.summon(state, 'enemy', kinds[Math.floor(Math.random() * kinds.length)]);
       }
       if (now > tracerUntil) tracer.material.opacity = 0;
       // 射手は左右にうろうろ
