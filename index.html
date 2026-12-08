@@ -25,6 +25,7 @@
   .sum.locked{opacity:.45;border-color:#888;cursor:not-allowed}
   .sum b{font-size:15px}
   #msg{position:absolute;left:50%;bottom:110px;transform:translateX(-50%);font-size:16px;text-shadow:0 2px 4px #000}
+  #ver{position:absolute;right:12px;top:12px;font-size:12px;opacity:.75;text-shadow:0 1px 2px #000}
   #cursorHint{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);font-size:14px;text-shadow:0 2px 4px #000}
   .overlay{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;z-index:5}
   .overlay h1{margin:0;font-size:30px}
@@ -37,6 +38,7 @@
 <canvas id="c"></canvas>
 <div id="hud">
   <div id="log"></div>
+  <div id="ver">v34</div>
   <div id="top">
     <div id="timer">0:30</div>
     <div class="bar" id="ownHpBar"><i style="width:100%"></i></div>
@@ -55,7 +57,7 @@
   </div>
 </div>
 <div class="overlay" id="start">
-  <h1>FPS×戦略 試作版</h1>
+  <h1>FPS×戦略 試作版 v34</h1>
   <p>【デバッグ用一時設定】30秒間、ゴーレムは10秒後、ワイバーンは20秒後から呼べる。解放後のモンスターは無料で出せる。本番は3分・60秒・120秒に戻す。<br>
   モンスターを呼んで敵の本丸を壊そう。<br>
   WASDで移動、マウスを動かすだけで向きが変わる。左クリックで単発（連打でたくさん撃てる）、右クリック長押しでADS（ズームして狙う）。<br>
@@ -489,7 +491,7 @@
   // 自軍はそのまま（敵＝-Z方向を向く）、敵軍は180度回して +Z を向かせる。
   // ワイバーンは大きく（3.6倍）して高く浮かせる。モーション用に
   // 内側のモデルを userData.model に、浮かせる高さを userData.hover に残す。
-  var WYVERN_SCALE = 3.6, WYVERN_HOVER = 2.6;
+  var WYVERN_SCALE = 3.6, WYVERN_HOVER = 1.4;
   function makeMonsterGroup(m) {
     var tpl = glbTemplates[m.kind], g = new THREE.Group(), model;
     if (m.kind === 'wyvern' && tpl) {
@@ -542,10 +544,13 @@
   }
   // ---- ワイバーンの炎（見た目だけ。ダメージは game-logic.js のまま） ----
   // かみつきの瞬間に、口元から相手へ向けてオレンジ〜黄色の粒を吐く。
+  // 戦闘態勢では体が前に倒れるので、口元の位置も下・前にずれる
+  // （検証値：飛行時 口元y 3.13〜3.24m・前4.0m → 戦闘時 y 1.54〜1.64m・前4.33m）。
   var fires = [];
   var fireGeo = new THREE.SphereGeometry(0.13, 6, 5);
-  function spawnFire(m, d) {
-    var mouth = new THREE.Vector3(m.x + d.x * 3.5, 4.1, m.z + d.z * 3.5); // 9回目版の頭の位置に合わせた（口先 y0.43・z-0.97 ×3.6倍＋ホバー2.6）
+  function spawnFire(m, d, combat) {
+    combat = combat || 0;
+    var mouth = new THREE.Vector3(m.x + d.x * (4.0 + 0.35 * combat), 3.3 - 1.65 * combat, m.z + d.z * (4.0 + 0.35 * combat));
     var target;
     if (d.foe) target = new THREE.Vector3(d.foe.x, 1.0, d.foe.z);
     else target = new THREE.Vector3(0, 2, m.side === 'own' ? -38 : 38);
@@ -581,6 +586,283 @@
         fires.splice(i, 1);
       }
     }
+  }
+  // ---- ワイバーンの戦闘態勢（ゲームコード側の骨オフセット。GLBは変更しない） ----
+  // mixer.update() の後で骨を探して上書きする。翼は平均の上げ角だけ上げ、
+  // はばたきの時間変化はそのまま残す（クリップの回転を書き換えるのではなく
+  // 上乗せするため、5拍のフラップは戦闘中も続く）。
+  var _combatQ = new THREE.Quaternion();
+  var _combatAxis = new THREE.Vector3();
+  function combatPremul(bone, axis, deg) {
+    _combatAxis.set(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
+    _combatQ.setFromAxisAngle(_combatAxis, deg * Math.PI / 180);
+    bone.quaternion.premultiply(_combatQ);
+  }
+  // 親フレームの任意軸まわりの回転を上乗せする（combatPremul の一般化）。
+  // D趾の揃えのように軸が主軸に一致しない場合に使う。
+  function combatPremulV(bone, ax, ay, az, deg) {
+    if (!bone) return;
+    _combatAxis.set(ax, ay, az).normalize();
+    _combatQ.setFromAxisAngle(_combatAxis, deg * Math.PI / 180);
+    bone.quaternion.premultiply(_combatQ);
+  }
+  // 1キー定数トラックの骨に、親フレームの回転を絶対値でセットする。
+  // 毎フレーム上乗せすると回り続ける罠があるため（顎・D趾）、基準姿勢
+  // base に回転を掛けた値を毎フレーム代入する。deg=0 なら base そのまま。
+  function combatSetPremulV(bone, base, ax, ay, az, deg) {
+    if (!bone || !base) return;
+    _combatAxis.set(ax, ay, az).normalize();
+    _combatQ.setFromAxisAngle(_combatAxis, deg * Math.PI / 180);
+    bone.quaternion.copy(_combatQ).multiply(base);
+  }
+  // 手足のたたみ戻しはルート（アーマチュア）フレームの回転で打ち消す。
+  // 15回目のたたみはルートフレームの回転としてクリップに焼かれているため、
+  // 親空間での premultiply では前脚が完全に戻らない（手首が腹の下に残る）。
+  // 親のワールド回転からモデル自身のワールド回転を除いてルートフレームに直し、
+  // そのフレームでの回転をローカルに変換して上乗せする。親→子の順に呼ぶこと。
+  var _combatPW = new THREE.Quaternion();
+  var _combatMW = new THREE.Quaternion();
+  var _combatRW = new THREE.Quaternion();
+  var _combatCorr = new THREE.Quaternion();
+  var _combatX = new THREE.Vector3(1, 0, 0);
+  function combatWorldPremul(model, bone, deg) {
+    model.getWorldQuaternion(_combatMW).invert(); // モデルのワールド回転の逆
+    bone.parent.getWorldQuaternion(_combatPW).premultiply(_combatMW); // 親のルートフレーム回転
+    _combatRW.setFromAxisAngle(_combatX, deg * Math.PI / 180); // ルートフレームX軸まわり
+    _combatCorr.copy(_combatPW).invert().multiply(_combatRW).multiply(_combatPW);
+    bone.quaternion.premultiply(_combatCorr);
+  }
+  function findWyvernBones(model) {
+    var bones = {};
+    var names = {
+      wCL: 'w_C_L', wCR: 'w_C_R',
+      thighL: 'Oberschenkel_L', thighR: 'Oberschenkel_R',
+      shinL: 'lowerleg_L', shinR: 'lowerleg_R',
+      upArmL: 'upper_arm_L', upArmR: 'upper_arm_R',
+      foreArmL: 'ik_underarm_L', foreArmR: 'ik_underarm_R',
+      head: 'head', jaw: 'Bone', tail: 'tail_1',
+      handL: 'Hand_L', handR: 'Hand_R',
+      footL: 'back_food_L', footR: 'back_food_R',
+      wristL: 'ik_underarm_L_end', wristR: 'ik_underarm_R_end',
+      ankleL: 'lowerleg_muscle_L_end', ankleR: 'lowerleg_muscle_R_end',
+      toeDL: 'front_D_1_L', toeDR: 'front_D_1_R',
+      toeDBL: 'back_D_1_L', toeDBR: 'back_D_1_R',
+      arm: 'Armature'
+    };
+    model.traverse(function (o) {
+      Object.keys(names).forEach(function (k) { if (o.name === names[k]) bones[k] = o; });
+    });
+    // 顎（Bone）は回転トラックが1キーの定数で、mixer が毎フレーム書き戻さない。
+    // 毎フレーム上乗せすると顎が回り続けてしまうので、基準姿勢を一度だけ
+    // 記録し、毎フレーム絶対値でセットする（mixer.update 済みの直後に呼ぶこと）。
+    if (bones.jaw) bones.jawBase = bones.jaw.quaternion.clone();
+    // D趾（front_D_1/back_D_1）も回転トラックが1キーの定数で、mixer が
+    // 毎フレーム書き戻さない。顎と同じ罠：毎フレーム上乗せすると回り続けて
+    // しまうので、基準姿勢を一度だけ記録し、毎フレーム絶対値でセットする。
+    // （他の趾も1キーだが、こちらは触らないので問題ない。）
+    ['toeDL', 'toeDR', 'toeDBL', 'toeDBR'].forEach(function (k) {
+      if (bones[k]) bones[k + 'Base'] = bones[k].quaternion.clone();
+    });
+    return bones;
+  }
+  // ---- 手・足の先端を腕・脚の先端に付ける（飛行時・戦闘時とも。GLBは変更しない） ----
+  // Hand_L/R・back_food_L/R は Armature の直下の子で、腕・脚の子ではない。
+  // Fly クリップは手・足を Armature 空間の位置トラックで腕・脚に追従させるが、
+  // 戦闘態勢の骨オフセットは腕・脚だけを回すため、手・足はクリップの位置に
+  // 残って腕・脚の先端から約1m離れ、指・趾の束だけが胸の近くに浮いて
+  // ぐちゃっと見える（戦闘時：手-手首 1.05m・足-足首 0.95m。飛行時は
+  // 0.30m・0.57mでほぼ付いている）。手・足を腕・脚の先端に吸着させる
+  // （v29では戦闘時のみだったが、v30からは飛行時も常時かける。
+  // バインドポーズでの相対姿勢を維持する：手の原点は手首と
+  // 一致するので手首位置そのまま、足は足首からすね軸方向に 0.169。
+  // 毎フレーム絶対値でセットするので累積しない（顎と同じ考え方）。
+  var _attV1 = new THREE.Vector3(), _attV2 = new THREE.Vector3();
+  var _attQ1 = new THREE.Quaternion(), _attQ2 = new THREE.Quaternion(), _attQ3 = new THREE.Quaternion();
+  var _attM = new THREE.Matrix4();
+  // バインドポーズで測った相対姿勢（measure_attach29.js）。
+  var HAND_REL_Q_L = new THREE.Quaternion(0.0378, 0.9081, 0.4167, 0.0173);
+  var HAND_REL_Q_R = new THREE.Quaternion(0.0340, 0.8918, 0.4170, -0.1723);
+  var FOOT_REL_Q_L = new THREE.Quaternion(0.0001, -0.6524, 0.7579, -0.0001);
+  var FOOT_REL_Q_R = new THREE.Quaternion(0.0000, -0.6524, 0.7579, 0.0001);
+  var FOOT_OFF_L = new THREE.Vector3(-0.0050, 0.1679, -0.0182);
+  var FOOT_OFF_R = new THREE.Vector3(0.0050, 0.1679, -0.0182);
+  // limbBone（前腕・すね）の先端に tipBone（手・足）を付ける。
+  // endBone は位置のアンカー（手首・足首の端骨）。offLocal はアンカーから
+  // tip へのオフセット（limbBone フレーム、モデル単位。手は 0 なので null）。
+  // c=0 でクリップのまま、c=1 で完全吸着（位置は lerp、回転は slerp）。
+  function attachWyvernTip(model, bones, c, limbBone, tipBone, endBone, relQ, offLocal) {
+    if (!limbBone || !tipBone || !endBone || !bones.arm) return;
+    limbBone.getWorldQuaternion(_attQ1); // 腕・脚のワールド回転（戦闘オフセット済み）
+    _attQ2.copy(_attQ1).multiply(relQ); // 手・足の目標ワールド回転
+    endBone.getWorldPosition(_attV1); // アンカーのワールド位置
+    if (offLocal) {
+      _attV2.copy(offLocal).applyQuaternion(_attQ1).multiplyScalar(model.scale.x);
+      _attV1.add(_attV2);
+    }
+    bones.arm.getWorldQuaternion(_attQ3);
+    _attM.copy(bones.arm.matrixWorld).invert();
+    _attV2.copy(_attV1).applyMatrix4(_attM); // 目標ローカル位置（Armature 空間）
+    _attQ3.invert().multiply(_attQ2); // 目標ローカル回転
+    tipBone.position.lerp(_attV2, c);
+    tipBone.quaternion.slerp(_attQ3, c);
+  }
+  // combat: 0=飛行体制、1=戦闘態勢。切り替えは syncMonsters で 0.4 秒かけて補間する。
+  function applyWyvernCombatPose(model, bones, combat) {
+    if (!bones || !bones.wCL) return; // 仮の形（GLB未読込）には骨がないので何もしない
+    // 顎だけは毎フレーム絶対値でセットする（戦闘が終われば口は閉じる）。
+    if (bones.jaw && bones.jawBase) {
+      bones.jaw.quaternion.copy(bones.jawBase);
+      if (combat > 0.001) combatPremul(bones.jaw, 'x', -15 * combat); // 口を開ける
+    }
+    var c = combat;
+    if (c > 0.001) {
+    // 翼を高く上げる（親空間Y軸：左+右-で両翼とも上がる）。はばたきはクリップのまま。
+    combatPremul(bones.wCL, 'y', 30 * c);
+    combatPremul(bones.wCR, 'y', -30 * c);
+    // 脚を腹からほどいて下・前に伸ばす（たたみオフセットの100%を戻す：太もも+60°→-60°など。
+    // 戦闘中は手足をたたまず、自然な体制にする。たたみはルートフレームの回転なので
+    // 同じフレーム（combatWorldPremul）で打ち消す。親→子の順に適用する）
+    combatWorldPremul(model, bones.thighL, -60 * c);
+    combatWorldPremul(model, bones.thighR, -60 * c);
+    combatWorldPremul(model, bones.shinL, 50 * c);
+    combatWorldPremul(model, bones.shinR, 50 * c);
+    combatWorldPremul(model, bones.upArmL, -120 * c);
+    combatWorldPremul(model, bones.upArmR, -120 * c);
+    combatWorldPremul(model, bones.foreArmL, -135 * c);
+    combatWorldPremul(model, bones.foreArmR, -135 * c);
+    // 手足をちょっと前に出す：真下に垂らすだけだと脚が体の輪郭の内側に収まり、
+    // 後ろ・下からのプレイヤー視点では体と尻尾に隠れて「たたんだまま」に見える。
+    // 参考画像のように、前脚は前・下に伸ばして爪を前に出し、後ろ脚は
+    // 下・後ろに伸ばす（手首は胸より約0.3m前、足は胴体の後ろに約0.2m出る）。
+    // ルートフレームX軸まわりの回転で、たたみ戻しの後に掛ける。親→子の順。
+    // 符号は実測で確認済み：前脚は + で前に、後ろ脚は - で後ろに振れる。
+    combatWorldPremul(model, bones.upArmL, 40 * c);
+    combatWorldPremul(model, bones.upArmR, 40 * c);
+    combatWorldPremul(model, bones.foreArmL, 25 * c);
+    combatWorldPremul(model, bones.foreArmR, 25 * c);
+    combatWorldPremul(model, bones.thighL, -30 * c);
+    combatWorldPremul(model, bones.thighR, -30 * c);
+    combatWorldPremul(model, bones.shinL, -15 * c);
+    combatWorldPremul(model, bones.shinR, -15 * c);
+    // 関節を自然に伸ばす：バインドポーズの膝・肘の曲がりが大きく、たたみ戻し＋
+    // 前に出すだけでは戦闘時の曲がりが膝 約124°・肘 約65°も残り、関節が曲がって
+    // 短く見える。ピンと伸びた棒にしないよう、曲がりの大部分だけ戻して約20°の
+    // ゆるい曲がりを残す（膝はすねに+104°、肘は前腕に-45°。符号は実測で確認済みで、
+    // 膝の曲がり軸はルートXの+、肘は-）。ルートフレームX軸まわりで、たたみ戻し・
+    // 前に出す回転の後に掛ける。子（すね・前腕）だけに掛け、親→子の順は保つ。
+    // 20%ダンピングの脚の揺れは残るので、棒のように固まらない。
+    // （v31：後ろ脚のすねの伸ばしを +104° → +70° にして膝を約54°に曲げ、
+    // 後ろ脚を前脚と同じぐらいの長さにする。v30では腰→爪先が2.10mで
+    // 肩→爪先1.22mより0.88m長く、爪先が地面すれすれまで届いていた。
+    // 膝54°で腰→爪先は1.81m、爪先は地面から0.57mまで上がる。
+    // 足の向きは pitch = 24 - shin で補償し、趾は前脚と同じ前・下向きのまま。
+    // 角度は probe31.js で実測。すねは平らに後ろを向く。）
+    combatWorldPremul(model, bones.shinL, 70 * c);
+    combatWorldPremul(model, bones.shinR, 70 * c);
+    combatWorldPremul(model, bones.foreArmL, -45 * c);
+    combatWorldPremul(model, bones.foreArmR, -45 * c);
+    // 頭を前に出して少し下げる（首の角度は変えない）
+    combatPremul(bones.head, 'x', 12 * c);
+    // 尻尾は後ろにまっすぐ流れるようにする：体が前に倒れると尻尾が上を向いて
+    // しまうので、付け根だけ逆に倒して打ち消す（尻尾の形そのものは変えない）。
+    combatPremul(bones.tail, 'x', 20 * c);
+    }
+    // 飛行時の脚のたたみをゆるめる：クリップのたたみでは脚が腹にぴったり
+    // 張り付いてキツキツに見える（前腕は腹の底より8cm上・後ろ脚は6cm上で
+    // 腹のシルエットの中に埋まり、後ろ脚の頂点の18%が腹から5cm以内）。
+    // 飛行時（combat=0）に脚を少しだけ体から離して垂らす：太もも-15°・
+    // すね+15°・上腕-20°で脚全体を下に下げ、膝・肘は144°・136°と
+    // たたんだまま（伸ばさない）。前腕は上腕の回転で上を向いてしまうので
+    // +20°で補償して平らさを保つ（31回目の+20°と合わせて+40°）。
+    // 親→子の順に掛ける。角度は probe_gap34e.js で実測（前腕は腹の底
+    // レベルまで下がり、後ろ脚は腹の底より7cm下、腹への張り付き8%、
+    // 足首-胴体は0.15m）。吸着の前に掛けるので手・足も付いてくる。
+    // (1-combat)でブレンドするので戦闘態勢では効かず、切り替えも滑らか。
+    if (c < 0.999) {
+      combatWorldPremul(model, bones.thighL, -15 * (1 - c));
+      combatWorldPremul(model, bones.thighR, -15 * (1 - c));
+      combatWorldPremul(model, bones.shinL, 15 * (1 - c));
+      combatWorldPremul(model, bones.shinR, 15 * (1 - c));
+      combatWorldPremul(model, bones.upArmL, -20 * (1 - c));
+      combatWorldPremul(model, bones.upArmR, -20 * (1 - c));
+      combatWorldPremul(model, bones.foreArmL, 20 * (1 - c));
+      combatWorldPremul(model, bones.foreArmR, 20 * (1 - c));
+    }
+    // 飛行時の前脚のたたみ：クリップのたたみでは前腕が後ろ・上に折れて手が
+    // 胸の高さに残り（前腕は上+0.32・後ろ向き、後ろ脚のすねは平らに後ろ向き）、
+    // 前脚だけ上向きにしまわれて見える。飛行時（combat=0）に前腕を
+    // ルートフレームX軸まわりで +20° 回して、腹に沿って平らに
+    // たたむ（後ろ脚のすねは上+0.03で平ら、前腕は+20°で上-0.05と一致。
+    // +25°だと前腕が下向きすぎて趾が真下を向くので+20°。角度は
+    // probe31.js で実測）。後ろ脚のたたみ方は変えない。(1-combat)で
+    // ブレンドするので戦闘態勢では効かず、切り替えも滑らか。手は吸着で
+    // 前腕に付いてくる。
+    if (c < 0.999) {
+      combatWorldPremul(model, bones.foreArmL, 20 * (1 - c));
+      combatWorldPremul(model, bones.foreArmR, 20 * (1 - c));
+    }
+    // 手・足の先端は飛行時も戦闘時も腕・脚の先端に付けて、趾を揃える。
+    // v29では戦闘時のみだったが、飛行時はクリップのままだと手が手首から
+    // 0.30m・足が足首から0.57m離れ、趾が前55°・後ろ34°に開いて先端が
+    // ぐちゃっと見えた。吸着とD趾の揃えを常時かけることで、飛行時の先端も
+    // 戦闘時と同じきれいな形になる。飛行時の向きはたたんだ脚に自然に付く
+    // 向きで、戦闘時の前・下の向きをそのままコピーするのではない。
+    attachWyvernTip(model, bones, 1, bones.foreArmL, bones.handL, bones.wristL, HAND_REL_Q_L, null);
+    attachWyvernTip(model, bones, 1, bones.foreArmR, bones.handR, bones.wristR, HAND_REL_Q_R, null);
+    attachWyvernTip(model, bones, 1, bones.shinL, bones.footL, bones.ankleL, FOOT_REL_Q_L, FOOT_OFF_L);
+    attachWyvernTip(model, bones, 1, bones.shinR, bones.footR, bones.ankleR, FOOT_REL_Q_R, FOOT_OFF_R);
+    // 飛行時の前脚の手の向き：手は前腕にバインドポーズの相対姿勢（指と
+    // 前腕のなす角 約52°）で付くため、飛行時に前腕が後ろを向くと指は
+    // 下・後ろ（上-0.75・前-0.66）を向いて手が垂れ下がり、先端が上向きに
+    // 巻いて見える。後ろ脚の足はすねとのなす角が約175°で趾が前に平ら
+    // （上+0.07・前+1.00）なので、手も同じように前に平らにするため、
+    // 飛行時（combat=0）に手をルートフレームX軸まわりで +130° 回す。
+    // +130°で指は上-0.01・前+1.00と後ろ脚の趾と一致し、手のメッシュも
+    // 腕に沿って平らになる（手首からの上下の広がり 0.38m→0.17m）。
+    // 角度は probe32.js で実測（+90°ではまだ下向き、+140°では上向きに
+    // なりすぎる）。吸着の後で掛けること（吸着は絶対値でセットするため）。
+    // (1-combat)でブレンドするので戦闘態勢では効かず、切り替えも滑らか。
+    if (c < 0.999) {
+      combatWorldPremul(model, bones.handL, 130 * (1 - c));
+      combatWorldPremul(model, bones.handR, 130 * (1 - c));
+      // 手を下にずらして前腕から離す：+130°で指を前に平らにしても、手が
+      // 前腕に180°近く折り返って前腕の上に重なり、横から見ると塊になって
+      // ぐちゃっと見える（手の頂点の91%が前腕から0.20m以内・53%が0.10m以内、
+      // 前腕の全長にわたる。後ろ脚の足は趾が長くすねを越えて伸びるため
+      // 重ならない）。手をアーマチュア空間で下に 0.04（モデル単位）ずらして、
+      // 指を前向きのまま前腕の下に離す（前腕との重なりは near<0.10m で 0%、
+      // 手首との隙間は 0.07mで手は付いたまま。角度は probe_offset33.js で実測）。
+      // 吸着の後で掛けること（吸着は絶対値でセットするため）。(1-combat)で
+      // ブレンドするので戦闘態勢では効かない。回転だけを弱めて指を下向きに
+      // する方法（90°で重なりは減るが指が54°も下を向く）より、指を前向きの
+      // まま離す方が後ろ脚の足に近い。
+      bones.handL.position.y -= 0.04 * (1 - c);
+      bones.handR.position.y -= 0.04 * (1 - c);
+    }
+    // 後ろ脚の足の向き：戦闘時、すねが後ろに振れると足の趾も一緒に上を向く
+    // （趾の平均は上+0.51・前0.87で約35°上向き、前脚の趾は下-0.72・前0.67）。
+    // 後ろ脚だけ上を向いて見える原因。足をルートフレームX軸まわりで -46° 倒し、
+    // 趾を前脚と同じ前・下向きにする（v30では -80°で趾は上-0.72・前0.66と
+    // 前脚と一致。v31ではすねの伸ばしを+104°→+70°に変えたので、足の向きを
+    // 保つため pitch = 24 - shin = -46° に補償する。1:1のルートX結合で、
+    // 趾は前脚と一致したまま。角度は probe31.js で実測）。戦闘時のみ。
+    if (c > 0.001) {
+      combatWorldPremul(model, bones.footL, -46 * c);
+      combatWorldPremul(model, bones.footR, -46 * c);
+    }
+    // D趾（親指側の趾）を他の3本と揃えて前に向ける：バインドポーズで D趾は
+    // 他の3本から前脚で約47°・後ろ脚で約30°外側に開いていて、戦闘時に手が
+    // 前に出ると横向きのトゲだけが目立って先端が絡まって見える。
+    // 親フレームでの回転軸・角度はバインドポーズで測定（measure_attach29.js）。
+    // 親フレームの回転なので手・足の向きに追従する。飛行時も戦闘時も常時かける。
+    // 目標は他の3本の平均から外側に12°開いた自然な扇形。
+    // 注意：D趾は回転トラックが1キーの定数で mixer が書き戻さないため、
+    // 上乗せ（combatPremulV）すると毎フレーム回り続けてしまう。顎と同じく
+    // 基準姿勢に回転を掛けた絶対値でセットする（combatSetPremulV）。
+    combatSetPremulV(bones.toeDL, bones.toeDLBase, 0.0423, 0.0148, 0.9990, 47.1);
+    combatSetPremulV(bones.toeDR, bones.toeDRBase, 0.9464, -0.0148, -0.3227, 47.1);
+    combatSetPremulV(bones.toeDBL, bones.toeDBLBase, 0.4932, -0.0257, 0.8695, 30.4);
+    combatSetPremulV(bones.toeDBR, bones.toeDBRBase, -0.7873, 0.0257, -0.6161, 30.4);
   }
   // ---- モンスターのモーション（見た目だけ。ダメージ判定は game-logic.js のまま） ----
   // スライム：ぴょんぴょんジャンプしながら進む。攻撃時は相手へ体当たりして跳ね返る。
@@ -620,7 +902,8 @@
         a = animState[m.id] = {
           phase: Math.random() * 6.28, prevCool: m.cool, prevX: m.x, prevZ: m.z,
           attackT: 99, dirX: 0, dirZ: m.side === 'own' ? -1 : 1,
-          hopY: 0, squash: 99, seed: Math.random() * 10
+          hopY: 0, squash: 99, seed: Math.random() * 10,
+          combat: 0, bones: null, bonesModel: null // ワイバーンの戦闘態勢のブレンドと骨キャッシュ
         };
       }
       // 攻撃した瞬間を検知（cool が1近くに跳ね上がった）
@@ -628,10 +911,26 @@
         var d = attackDir(m);
         a.dirX = d.x; a.dirZ = d.z;
         a.attackT = 0;
-        if (m.kind === 'wyvern') spawnFire(m, d);
+        if (m.kind === 'wyvern') spawnFire(m, d, a.combat);
       }
       a.prevCool = m.cool;
       a.attackT += dt;
+      // ワイバーンの戦闘態勢：攻撃対象（敵モンスター／敵本丸）が攻撃範囲内に
+      // いる間だけ戦闘態勢にする。game-logic.js の tick と同じ条件
+      // （敵モンスター：マンハッタン距離≦射程3.0、本丸：|本丸z - z|≦3.0）。
+      // 対象がいなくなったら 0.4 秒かけて飛行体制に戻る。
+      if (m.kind === 'wyvern') {
+        var inCombat = false;
+        var foe = nearestFoe(m);
+        var rng = L.MONSTER_STATS.wyvern.range;
+        if (foe && Math.abs(foe.z - m.z) + Math.abs(foe.x - m.x) <= rng) inCombat = true;
+        else {
+          var tz = m.side === 'own' ? -38 : 38;
+          if (Math.abs(tz - m.z) <= rng) inCombat = true;
+        }
+        var combatTarget = inCombat ? 1 : 0;
+        a.combat += Math.max(-dt / 0.4, Math.min(dt / 0.4, combatTarget - a.combat));
+      }
       // ワイバーンのはばたき（スキンアニメーション）を進める
       if (g.userData.mixer) g.userData.mixer.update(dt);
       // 攻撃モーション：素早く前に出て、跳ね返るように戻る（0.5秒）
@@ -662,8 +961,18 @@
           var t = now / 1000;
           model.position.y = hover + Math.sin(t * 2.2 + a.seed) * 0.25;
           var biteK = a.attackT < 0.5 ? Math.sin((a.attackT / 0.5) * Math.PI) : 0;
-          model.rotation.x = 0.05 + Math.sin(t * 2.0 + a.seed) * 0.04 - 0.35 * biteK;
+          // 戦闘態勢：体を前に倒してダイブする角度にする（-0.35 rad ≒ -20°）。
+          // かみつきの -0.15 は戦闘中は半分にし、合計が -25° を超えないようにする
+          // （戦闘中：通常 -15°〜-19.5°、かみつき時 -19°〜-24°。飛行時のかみつきは従来どおり -0.15）。
+          model.rotation.x = 0.05 + Math.sin(t * 2.0 + a.seed) * 0.04
+            - 0.15 * biteK * (1 - 0.5 * a.combat) - 0.35 * a.combat;
           model.rotation.z = Math.sin(t * 1.6 + a.seed) * 0.07;
+          // 戦闘態勢の骨オフセット（mixer.update の後なので、ここで上書きする）
+          if (!a.bones || a.bonesModel !== model) {
+            a.bones = findWyvernBones(model);
+            a.bonesModel = model;
+          }
+          applyWyvernCombatPose(model, a.bones, a.combat);
         }
       }
       a.prevX = m.x; a.prevZ = m.z;
