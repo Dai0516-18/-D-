@@ -38,7 +38,7 @@
 <canvas id="c"></canvas>
 <div id="hud">
   <div id="log"></div>
-  <div id="ver">v34</div>
+  <div id="ver">v41</div>
   <div id="top">
     <div id="timer">0:30</div>
     <div class="bar" id="ownHpBar"><i style="width:100%"></i></div>
@@ -57,7 +57,7 @@
   </div>
 </div>
 <div class="overlay" id="start">
-  <h1>FPS×戦略 試作版 v34</h1>
+  <h1>FPS×戦略 試作版 v41</h1>
   <p>【デバッグ用一時設定】30秒間、ゴーレムは10秒後、ワイバーンは20秒後から呼べる。解放後のモンスターは無料で出せる。本番は3分・60秒・120秒に戻す。<br>
   モンスターを呼んで敵の本丸を壊そう。<br>
   WASDで移動、マウスを動かすだけで向きが変わる。左クリックで単発（連打でたくさん撃てる）、右クリック長押しでADS（ズームして狙う）。<br>
@@ -515,6 +515,10 @@
       } else {
         model = KINDS.wyvern();
       }
+    } else if (m.kind === 'golem' && tpl) {
+      // 骨なし単一メッシュなので部位分割して関節回転させる（40回目）
+      model = makeGolemModel(tpl) || tpl.root.clone(true);
+      g.rotation.y = m.side === 'enemy' ? Math.PI : 0;
     } else if (tpl) {
       model = tpl.root.clone(true);
       g.rotation.y = m.side === 'enemy' ? Math.PI : 0;
@@ -542,50 +546,384 @@
     r.position.y = 0.05;
     return r;
   }
-  // ---- ワイバーンの炎（見た目だけ。ダメージは game-logic.js のまま） ----
-  // かみつきの瞬間に、口元から相手へ向けてオレンジ〜黄色の粒を吐く。
-  // 戦闘態勢では体が前に倒れるので、口元の位置も下・前にずれる
-  // （検証値：飛行時 口元y 3.13〜3.24m・前4.0m → 戦闘時 y 1.54〜1.64m・前4.33m）。
-  var fires = [];
-  var fireGeo = new THREE.SphereGeometry(0.13, 6, 5);
-  function spawnFire(m, d, combat) {
-    combat = combat || 0;
-    var mouth = new THREE.Vector3(m.x + d.x * (4.0 + 0.35 * combat), 3.3 - 1.65 * combat, m.z + d.z * (4.0 + 0.35 * combat));
-    var target;
-    if (d.foe) target = new THREE.Vector3(d.foe.x, 1.0, d.foe.z);
-    else target = new THREE.Vector3(0, 2, m.side === 'own' ? -38 : 38);
-    var dir = target.clone().sub(mouth).normalize();
-    for (var i = 0; i < 12; i++) {
-      var mat = new THREE.MeshBasicMaterial({
-        color: i % 2 ? 0xffc21a : 0xff7a1a, transparent: true, opacity: 0.95
-      });
-      var mesh = new THREE.Mesh(fireGeo, mat);
-      mesh.position.copy(mouth);
-      scene.add(mesh);
-      var spread = new THREE.Vector3((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2.5);
-      fires.push({
-        mesh: mesh,
-        vel: dir.clone().multiplyScalar(13 + Math.random() * 7).add(spread),
-        t: 0, dur: 0.4 + Math.random() * 0.2
-      });
+  // ---- ワイバーンの炎ブレス（見た目だけ。ダメージは game-logic.js のまま） ----
+  // 36回目：「炎が小さすぎて攻撃しているか分からない、ドラゴンの炎に
+  // 見えない」という指摘で、半径0.13mの粒12個から、口元から相手へ太い
+  // 円錐状に吹き付ける炎の流れに作り替えた。
+  // ・THREE.Points 2系統（炎＝加算ブレンドで光る／煙＝通常ブレンド）。
+  //   丸いソフトスプライトをシェーダで描くのでテクスチャ不要で、
+  //   パーティクルが何千個あっても描画は2回だけ。
+  // ・パーティクルは固定プールを使い回す（炎2600・煙900）。毎フレームの
+  //   アロケーションはなく、ワイバーンが何体同時に吐いても上限を超えない
+  //   （超えた分は古い粒から上書きされる）。
+  // ・攻撃の瞬間から0.5秒間、口元から連続で噴出する。かみつきの突進に
+  //   合わせて口元も前に出る。根元は白〜黄色く光り、先へ行くほど
+  //   オレンジ→赤→暗い煙色に冷えて、煙と火の粉が残る。
+  // ・炎の中心にポイントライト（最大4個を使い回し）を置き、地面や相手を
+  //   オレンジに照らす。ライトは常時シーンに置いて強さだけ変える
+  //   （付け外しするとシェーダの再コンパイルが走るため）。
+  // 37回目：「口からではなく体の中心から炎が出ているように見える」と
+  // いう指摘で、発生位置を中心からの固定オフセット（前4.0+0.35×combat
+  // +突進、高さ3.3-1.65×combat）から、姿勢適用後の頭・顎骨の実位置に
+  // 変えた。口元は攻撃範囲3.0より前に出る（戦闘時 前約4.3m＋突進2.2m）
+  // ため、相手が口元より後ろ（体の下）にいることが多く、固定オフセット
+  // の口元から相手へ向けると炎が自分の体へ逆流して体の中心から出て
+  // いるように見えていた。向きも体の正面から120°以内に収め、炎が
+  // 自分の体へ戻らないようにした（大きさ・量・色は36回目のまま）。
+  // 38回目：「口から出るようになったけど炎が体の中心に引き寄せられて
+  // いる感じがある」という指摘。120°制限だと速度の半分が後ろ向き成分に
+  // なり、炎の重心が口元より後ろ（体寄り）に集まっていた（放出粒の
+  // 100%が後ろ向き速度、重心は口元から最大1.7m後ろ）。向きの制限を
+  // 体の正面から30°以内に変え、炎が頭の向いている方向（前・斜め下）へ
+  // まっすぐ伸びるようにした。相手は口元より後ろにいることが多いので
+  // 炎は相手の上／先へ吹き出す形になるが、ドラゴンのブレスらしく
+  // 前へ伸びることを優先した（大きさ・量・色・口元追従は37回目のまま）。
+  // 39回目：「もう少し斜め前に出してほしいかも」という指摘。38回目の
+  // 炎は水平から約46°下へ強く落ちていた（体の正面は約18°下だが、
+  // 相手が口元より後ろにいるため30°制限の境界まで下へ寄る）。
+  // 狙い方向の下向きを水平から28°下までに抑え、斜め前へ伸びる
+  // ようにした（大きさ・量・色・口元追従は38回目のまま）。
+  var FIRE_VERT = [
+    'attribute float aSize;',
+    'attribute vec3 aColor;',
+    'attribute float aAlpha;',
+    'uniform float uScale;',
+    'varying vec3 vColor;',
+    'varying float vAlpha;',
+    'void main() {',
+    '  vColor = aColor;',
+    '  vAlpha = aAlpha;',
+    '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+    '  gl_PointSize = min(aSize * uScale / max(0.1, -mv.z), 900.0);',
+    '  gl_Position = projectionMatrix * mv;',
+    '}'
+  ].join('\n');
+  var FIRE_FRAG = [
+    'varying vec3 vColor;',
+    'varying float vAlpha;',
+    'void main() {',
+    '  float d = length(gl_PointCoord - vec2(0.5)) * 2.0;',
+    '  float fall = smoothstep(1.0, 0.1, d);',
+    '  float a = vAlpha * fall * fall;',
+    '  if (a < 0.003) discard;',
+    '  gl_FragColor = vec4(vColor, a);',
+    '}'
+  ].join('\n');
+  function makeFirePool(max, blending, renderOrder) {
+    var geo = new THREE.BufferGeometry();
+    var pos = new Float32Array(max * 3);
+    var col = new Float32Array(max * 3);
+    var size = new Float32Array(max);
+    var alpha = new Float32Array(max);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+    var mat = new THREE.ShaderMaterial({
+      vertexShader: FIRE_VERT, fragmentShader: FIRE_FRAG,
+      uniforms: { uScale: { value: 600 } },
+      transparent: true, depthWrite: false, blending: blending
+    });
+    var points = new THREE.Points(geo, mat);
+    points.frustumCulled = false; // 位置が毎フレーム変わるのでカリングしない
+    points.renderOrder = renderOrder;
+    scene.add(points);
+    var parts = [];
+    for (var i = 0; i < max; i++) {
+      parts.push({ alive: false, x: 0, y: -100, z: 0, vx: 0, vy: 0, vz: 0,
+        age: 0, life: 1, size0: 1, grow: 2, seed: 0, type: 0 });
+    }
+    return { max: max, cursor: 0, pos: pos, col: col, size: size, alpha: alpha,
+      geo: geo, mat: mat, parts: parts, aliveCount: 0 };
+  }
+  var flamePool = makeFirePool(2600, THREE.AdditiveBlending, 11);
+  var smokePool = makeFirePool(900, THREE.NormalBlending, 10);
+  function emitParticle(pool, x, y, z, vx, vy, vz, life, size0, grow, type) {
+    var p = pool.parts[pool.cursor];
+    pool.cursor = (pool.cursor + 1) % pool.max;
+    if (!p.alive) pool.aliveCount++;
+    p.alive = true;
+    p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz;
+    p.age = 0; p.life = life; p.size0 = size0; p.grow = grow;
+    p.seed = Math.random() * 100; p.type = type;
+  }
+  // 炎の色の変化（寿命の割合k → RGB。1を超える値は加算で白く光る芯になる）
+  var FIRE_RAMP = [
+    [0.00, 1.70, 1.52, 1.05],
+    [0.18, 1.55, 1.02, 0.36],
+    [0.42, 1.35, 0.52, 0.10],
+    [0.68, 0.95, 0.25, 0.03],
+    [0.88, 0.45, 0.09, 0.02],
+    [1.00, 0.12, 0.03, 0.02]
+  ];
+  function fireRampColor(k, col, o) {
+    var r = FIRE_RAMP;
+    var i = 0;
+    while (i < r.length - 2 && k > r[i + 1][0]) i++;
+    var a = r[i], b = r[i + 1];
+    var f = Math.min(1, Math.max(0, (k - a[0]) / (b[0] - a[0])));
+    col[o] = a[1] + (b[1] - a[1]) * f;
+    col[o + 1] = a[2] + (b[2] - a[2]) * f;
+    col[o + 2] = a[3] + (b[3] - a[3]) * f;
+  }
+  function updateFirePool(pool, dt) {
+    var parts = pool.parts, pos = pool.pos, col = pool.col;
+    var size = pool.size, alpha = pool.alpha;
+    var dragFlame = Math.exp(-2.6 * dt);
+    var dragEmber = Math.exp(-0.7 * dt);
+    var dragSmoke = Math.exp(-1.6 * dt);
+    for (var i = 0; i < pool.max; i++) {
+      var p = parts[i];
+      if (!p.alive) { size[i] = 0; alpha[i] = 0; continue; }
+      p.age += dt;
+      var k = p.age / p.life;
+      if (k >= 1) {
+        p.alive = false; pool.aliveCount--;
+        size[i] = 0; alpha[i] = 0;
+        continue;
+      }
+      if (p.type === 0) { // 炎本体：勢いよく出て減速し、後半は熱で浮き上がる
+        p.vx *= dragFlame; p.vz *= dragFlame;
+        p.vy = p.vy * dragFlame + 3.0 * k * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.y < 0.3) { p.y = 0.3; if (p.vy < 0) p.vy *= -0.25; } // 地面で広がる
+      } else if (p.type === 1) { // 火の粉：速く飛んで落ちる
+        p.vx *= dragEmber; p.vy = p.vy * dragEmber - 3.5 * dt; p.vz *= dragEmber;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.y < 0.08) { p.y = 0.08; p.vy = Math.abs(p.vy) * 0.4; }
+      } else if (p.type === 3) { // 土煙（ゴーレム）：地面を這って広がり、沈んで消える
+        p.vx *= dragSmoke; p.vz *= dragSmoke;
+        p.vy = p.vy * dragSmoke - 0.6 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.y < 0.12) { p.y = 0.12; if (p.vy < 0) p.vy = 0; }
+      } else { // 煙：ゆっくり広がって浮き上がる
+        p.vx *= dragSmoke; p.vz *= dragSmoke;
+        p.vy = p.vy * dragSmoke + 1.7 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.y < 0.4) p.y = 0.4;
+      }
+      var o = i * 3;
+      pos[o] = p.x; pos[o + 1] = p.y; pos[o + 2] = p.z;
+      // ちらつき（粒ごとに位相の違う2つの波）
+      var fl = 0.82 + 0.30 * Math.sin(p.seed * 7.0 + p.age * 34.0) *
+        Math.sin(p.seed * 3.1 + p.age * 23.0);
+      size[i] = p.size0 * (1 + (p.grow - 1) * k) *
+        (0.93 + 0.12 * Math.sin(p.seed * 5.3 + p.age * 27.0));
+      if (p.type === 0) {
+        fireRampColor(k, col, o);
+        var aIn = Math.min(1, k / 0.07);
+        var aOut = k < 0.5 ? 1 : Math.pow(1 - (k - 0.5) / 0.5, 1.4);
+        alpha[i] = 0.21 * aIn * aOut * fl;
+      } else if (p.type === 1) {
+        col[o] = 1.6; col[o + 1] = 0.72; col[o + 2] = 0.16;
+        alpha[i] = 0.85 * (1 - k) * (0.6 + 0.4 * Math.sin(p.seed * 9.0 + p.age * 55.0));
+      } else if (p.type === 3) { // 土煙：茶色っぽく、煙より濃い
+        var dv = 0.85 + 0.3 * ((p.seed * 0.41) % 1);
+        col[o] = 0.34 * dv; col[o + 1] = 0.27 * dv; col[o + 2] = 0.19 * dv;
+        var dIn = Math.min(1, k / 0.12);
+        var dOut = k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5;
+        alpha[i] = 0.32 * dIn * dOut;
+      } else {
+        var g = 0.115 + 0.05 * ((p.seed * 0.37) % 1);
+        col[o] = g * 1.12; col[o + 1] = g; col[o + 2] = g * 0.94;
+        var sIn = Math.min(1, k / 0.18);
+        var sOut = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
+        alpha[i] = 0.19 * sIn * sOut;
+      }
+    }
+    pool.geo.attributes.position.needsUpdate = true;
+    pool.geo.attributes.aColor.needsUpdate = true;
+    pool.geo.attributes.aSize.needsUpdate = true;
+    pool.geo.attributes.aAlpha.needsUpdate = true;
+  }
+  // 炎を照らすポイントライト（最大4個を使い回し）
+  var fireLights = [];
+  for (var fli = 0; fli < 4; fli++) {
+    var pl = new THREE.PointLight(0xff7722, 0, 24, 2);
+    pl.position.set(0, -10, 0);
+    scene.add(pl);
+    fireLights.push(pl);
+  }
+  var breaths = []; // 噴出中のブレス
+  function spawnFire(m, d, a) {
+    var light = null;
+    for (var i = 0; i < fireLights.length; i++) {
+      if (!fireLights[i].userData.busy) { light = fireLights[i]; break; }
+    }
+    if (light) light.userData.busy = true;
+    breaths.push({
+      m: m, a: a, foe: d.foe || null,
+      tx: d.foe ? d.foe.x : 0,
+      ty: d.foe ? (d.foe.kind === 'wyvern' ? 2.2 : 1.3) : 2,
+      tz: d.foe ? d.foe.z : (m.side === 'own' ? -38 : 38),
+      t: 0, dur: 0.5, acc: 0, accE: 0, accS: 0,
+      light: light, seed: Math.random() * 100, burst: true
+    });
+  }
+  var _mouth = new THREE.Vector3();
+  var _headPos = new THREE.Vector3();
+  var _jawPos = new THREE.Vector3();
+  var _faceDir = new THREE.Vector3();
+  var _dir = new THREE.Vector3();
+  var _aimFace = new THREE.Vector3();
+  var _side = new THREE.Vector3();
+  var _up = new THREE.Vector3();
+  var _vel = new THREE.Vector3();
+  function coneVel(spreadTan, speed) {
+    var ang = Math.random() * Math.PI * 2;
+    var r = Math.sqrt(Math.random()) * spreadTan;
+    var cx = Math.cos(ang) * r, cy = Math.sin(ang) * r;
+    _vel.set(
+      _dir.x + _side.x * cx + _up.x * cy,
+      _dir.y + _side.y * cx + _up.y * cy,
+      _dir.z + _side.z * cx + _up.z * cy
+    ).normalize().multiplyScalar(speed);
+  }
+  function emitFlame(sizeMul, speedMul) {
+    coneVel(0.36, (11.5 + Math.random() * 4.0) * speedMul);
+    emitParticle(flamePool,
+      _mouth.x + (Math.random() - 0.5) * 0.35,
+      _mouth.y + (Math.random() - 0.5) * 0.3,
+      _mouth.z + (Math.random() - 0.5) * 0.35,
+      _vel.x, _vel.y, _vel.z,
+      0.5 + Math.random() * 0.32,
+      (0.55 + Math.random() * 0.35) * sizeMul,
+      2.7 + Math.random() * 0.7, 0);
+  }
+  function updateBreaths(dt) {
+    for (var bi = breaths.length - 1; bi >= 0; bi--) {
+      var b = breaths[bi];
+      b.t += dt;
+      var m = b.m, a = b.a;
+      var combat = a ? a.combat : 1;
+      var fx = a ? a.dirX : 0;
+      var fz = a ? a.dirZ : (m.side === 'own' ? -1 : 1);
+      // 口元は syncMonsters が姿勢適用後の頭・顎骨から測った実位置
+      // （a.mouth）を使う。噴出中も毎フレーム測り直すので、突進や
+      // 前傾のブレンドで頭が動いても炎の根元が口に付いてくる。
+      // 仮の形（GLB未読込で骨なし）のときだけ従来の固定オフセット。
+      if (a && a.mouthOk) {
+        _mouth.copy(a.mouth);
+      } else {
+        var lunge = 0;
+        if (a && a.attackT < 0.5) lunge = Math.sin((a.attackT / 0.5) * Math.PI) * 2.2;
+        var fwd = 4.0 + 0.35 * combat + lunge;
+        _mouth.set(m.x + fx * fwd, 3.3 - 1.65 * combat, m.z + fz * fwd);
+      }
+      if (b.foe && state.monsters.indexOf(b.foe) >= 0) {
+        b.tx = b.foe.x; b.tz = b.foe.z;
+        b.ty = b.foe.kind === 'wyvern' ? 2.2 : 1.3;
+      }
+      _dir.set(b.tx - _mouth.x, b.ty - _mouth.y, b.tz - _mouth.z);
+      if (_dir.lengthSq() < 0.04) _dir.set(fx, -0.25, fz); // 口元と相手が重なった場合
+      _dir.normalize();
+      // 炎の向きは体の正面（a.face、戦闘時は前傾で斜め下を向く）から
+      // 30°以内に収める（38回目）。口元は相手を通り越して前に出る
+      // （口元は体の中心から前約4.3m、相手は攻撃範囲3.0以内）ため、
+      // 口元→相手の向きはほぼ真後ろになる。37回目の120°制限では
+      // 速度の半分が後ろ向き成分になり、炎の重心が口元より後ろへ
+      // 集まって「体の中心に引き寄せられている」ように見えた。
+      // 30°以内なら炎は頭の向いている方向へまっすぐ伸び、相手の
+      // 上／先へ吹き出す。相手の位置で向きが少し寄る（斜めの相手には
+      // 斜めへ、高い相手には浅く）のはそのまま残す。
+      // 仮の形（骨なし）のときは攻撃方向＋前傾を正面とみなす。
+      if (a && a.mouthOk) _aimFace.copy(a.face);
+      else _aimFace.set(fx, -0.35, fz).normalize();
+      var facingDot = _dir.dot(_aimFace);
+      if (facingDot < 0.866) { // cos30°
+        _dir.addScaledVector(_aimFace, -facingDot); // 正面に垂直な成分だけ残す
+        if (_dir.lengthSq() < 0.001) _dir.set(0, -1, 0).addScaledVector(_aimFace, _aimFace.y);
+        _dir.normalize().multiplyScalar(0.5).addScaledVector(_aimFace, 0.866); // sin30°・cos30°
+      }
+      // 狙い方向の上下を水平から15〜28°下の範囲に収める（39回目）。
+      // 相手が口元より後ろにいると上の30°制限の境界まで下へ寄り、
+      // 炎が水平から約46°下へ強く落ちて地面に着弾していた。
+      // 水平方向の向き（斜めの相手への寄り）はそのままに、上下だけ
+      // 持ち上げて斜め前へ伸ばす。逆に高い相手（ワイバーン）では
+      // 一瞬上向きになることがあったので、水平や上向きにもしない。
+      // 仮の形（骨なし）でも同じ補正が掛かる。
+      if (_dir.y < -0.469 || _dir.y > -0.259) { // -sin28°〜-sin15°
+        var targetY = _dir.y < -0.469 ? -0.469 : -0.259;
+        var horiz = Math.sqrt(_dir.x * _dir.x + _dir.z * _dir.z);
+        if (horiz > 0.001) {
+          var hs = Math.sqrt(1 - targetY * targetY) / horiz;
+          _dir.x *= hs; _dir.z *= hs; _dir.y = targetY;
+        }
+      }
+      _side.set(-_dir.z, 0, _dir.x);
+      if (_side.lengthSq() < 0.001) _side.set(1, 0, 0); else _side.normalize();
+      _up.crossVectors(_dir, _side);
+      // 噴出の強さ：素早く立ち上がり、終わりに向けて弱まる
+      var emitK = Math.min(1, b.t / b.dur);
+      var envelope = Math.min(1, b.t / 0.06) *
+        (emitK > 0.76 ? Math.max(0, (1 - emitK) / 0.24) : 1);
+      if (b.burst) { // 吐き始めの大きな閃光
+        b.burst = false;
+        for (var i = 0; i < 26; i++) emitFlame(1.7, 0.55);
+      }
+      b.acc += 620 * envelope * dt;
+      while (b.acc >= 1) { b.acc -= 1; emitFlame(1, 1); }
+      b.accE += 55 * envelope * dt;
+      while (b.accE >= 1) {
+        b.accE -= 1;
+        coneVel(0.34, 15 + Math.random() * 8);
+        emitParticle(flamePool, _mouth.x, _mouth.y, _mouth.z,
+          _vel.x, _vel.y + 1.5, _vel.z,
+          0.4 + Math.random() * 0.55, 0.07 + Math.random() * 0.09, 0.6, 1);
+      }
+      // 煙は炎より少し長く出し続ける
+      var smokeK = b.t < b.dur ? Math.min(1, b.t / 0.1)
+        : Math.max(0, 1 - (b.t - b.dur) / 0.25);
+      b.accS += 110 * smokeK * dt;
+      while (b.accS >= 1) {
+        b.accS -= 1;
+        coneVel(0.3, 6.5 + Math.random() * 3.5);
+        emitParticle(smokePool,
+          _mouth.x + _dir.x * 1.2 + (Math.random() - 0.5) * 0.8,
+          _mouth.y + _dir.y * 1.2 + 0.2 + (Math.random() - 0.5) * 0.6,
+          _mouth.z + _dir.z * 1.2 + (Math.random() - 0.5) * 0.8,
+          _vel.x, _vel.y + 0.8, _vel.z,
+          1.3 + Math.random() * 0.9, 0.95 + Math.random() * 0.65, 2.6, 2);
+      }
+      if (b.light) {
+        b.light.position.set(
+          _mouth.x + _dir.x * 2.6,
+          Math.max(1.4, _mouth.y + _dir.y * 2.6),
+          _mouth.z + _dir.z * 2.6);
+        var flick = 0.78 + 0.22 * Math.sin(b.t * 47 + b.seed) +
+          0.14 * Math.sin(b.t * 83 + b.seed * 2.7);
+        var lightK = b.t <= b.dur ? envelope : Math.exp(-(b.t - b.dur) * 4);
+        b.light.intensity = 42 * lightK * flick;
+      }
+      if (b.t >= b.dur + 0.25) {
+        if (b.light) { b.light.intensity = 0; b.light.userData.busy = false; }
+        breaths.splice(bi, 1);
+      }
     }
   }
   function updateFires(dt) {
-    for (var i = fires.length - 1; i >= 0; i--) {
-      var f = fires[i];
-      f.t += dt;
-      var k = Math.min(1, f.t / f.dur);
-      f.mesh.position.addScaledVector(f.vel, dt);
-      f.vel.y += 1.2 * dt;
-      var s = 1 + k * 1.4;
-      f.mesh.scale.set(s, s, s);
-      f.mesh.material.opacity = 0.95 * (1 - k);
-      if (k >= 1) {
-        scene.remove(f.mesh);
-        f.mesh.material.dispose();
-        fires.splice(i, 1);
-      }
+    if (dt > 0) {
+      updateBreaths(dt);
+      updateFirePool(flamePool, dt);
+      updateFirePool(smokePool, dt);
     }
+    // 粒の画面サイズ換算（ADSでFOVが変わるので毎フレーム合わせる）
+    var scale = renderer.domElement.height /
+      (2 * Math.tan(camera.fov * Math.PI / 360));
+    flamePool.mat.uniforms.uScale.value = scale;
+    smokePool.mat.uniforms.uScale.value = scale;
+  }
+  function resetFires() {
+    breaths.length = 0;
+    [flamePool, smokePool].forEach(function (pool) {
+      pool.parts.forEach(function (p) { p.alive = false; });
+      pool.aliveCount = 0;
+      pool.size.fill(0);
+      pool.alpha.fill(0);
+      pool.geo.attributes.aSize.needsUpdate = true;
+      pool.geo.attributes.aAlpha.needsUpdate = true;
+    });
+    fireLights.forEach(function (l) { l.intensity = 0; l.userData.busy = false; });
   }
   // ---- ワイバーンの戦闘態勢（ゲームコード側の骨オフセット。GLBは変更しない） ----
   // mixer.update() の後で骨を探して上書きする。翼は平均の上げ角だけ上げ、
@@ -770,23 +1108,29 @@
     // 飛行時の脚のたたみをゆるめる：クリップのたたみでは脚が腹にぴったり
     // 張り付いてキツキツに見える（前腕は腹の底より8cm上・後ろ脚は6cm上で
     // 腹のシルエットの中に埋まり、後ろ脚の頂点の18%が腹から5cm以内）。
-    // 飛行時（combat=0）に脚を少しだけ体から離して垂らす：太もも-15°・
-    // すね+15°・上腕-20°で脚全体を下に下げ、膝・肘は144°・136°と
-    // たたんだまま（伸ばさない）。前腕は上腕の回転で上を向いてしまうので
-    // +20°で補償して平らさを保つ（31回目の+20°と合わせて+40°）。
-    // 親→子の順に掛ける。角度は probe_gap34e.js で実測（前腕は腹の底
-    // レベルまで下がり、後ろ脚は腹の底より7cm下、腹への張り付き8%、
-    // 足首-胴体は0.15m）。吸着の前に掛けるので手・足も付いてくる。
-    // (1-combat)でブレンドするので戦闘態勢では効かず、切り替えも滑らか。
+    // 飛行時（combat=0）に脚を体から離して垂らす：後ろ脚は太もも-15°・
+    // すね+15°（34回目）。前脚は34回目の上腕-20°・前腕+20°でも手の垂れが
+    // 腹の底から19cm下で、後ろ脚の足44cm下に比べてまだ窮屈だったので、
+    // 35回目で上腕-55°・前腕+55°まで強めて後ろ脚のようにゆったり垂らす
+    // （手の垂れは36cm下・前腕は20cm下、手↔胴体は0.214m→0.301m）。
+    // 前腕の+55°は上腕回転による上向きをちょうど打ち消す補償で、前腕の
+    // 向き自体は変わらない（31回目の+20°と合わせて+75°）。そのため指の
+    // 平らな前向き（32回目の+130°）と手と前腕の位置関係（33回目の下ずらし
+    // 0.04）はそのまま崩れない。肘は136°→105°と開くが前腕は後ろに折れた
+    // ままで、膝144°の後ろ脚と同じくたたんだ形（伸ばしていない）。
+    // これ以上回しても垂れはほぼ増えず肘が開くだけ（probe_gap35.js 実測：
+    // -60°で垂れ+0.5cm・肘101°）。親→子の順に掛ける。吸着の前に掛ける
+    // ので手・足も付いてくる。(1-combat)でブレンドするので戦闘態勢では
+    // 効かず、切り替えも滑らか。
     if (c < 0.999) {
       combatWorldPremul(model, bones.thighL, -15 * (1 - c));
       combatWorldPremul(model, bones.thighR, -15 * (1 - c));
       combatWorldPremul(model, bones.shinL, 15 * (1 - c));
       combatWorldPremul(model, bones.shinR, 15 * (1 - c));
-      combatWorldPremul(model, bones.upArmL, -20 * (1 - c));
-      combatWorldPremul(model, bones.upArmR, -20 * (1 - c));
-      combatWorldPremul(model, bones.foreArmL, 20 * (1 - c));
-      combatWorldPremul(model, bones.foreArmR, 20 * (1 - c));
+      combatWorldPremul(model, bones.upArmL, -55 * (1 - c));
+      combatWorldPremul(model, bones.upArmR, -55 * (1 - c));
+      combatWorldPremul(model, bones.foreArmL, 55 * (1 - c));
+      combatWorldPremul(model, bones.foreArmR, 55 * (1 - c));
     }
     // 飛行時の前脚のたたみ：クリップのたたみでは前腕が後ろ・上に折れて手が
     // 胸の高さに残り（前腕は上+0.32・後ろ向き、後ろ脚のすねは平らに後ろ向き）、
@@ -864,6 +1208,237 @@
     combatSetPremulV(bones.toeDBL, bones.toeDBLBase, 0.4932, -0.0257, 0.8695, 30.4);
     combatSetPremulV(bones.toeDBR, bones.toeDBRBase, -0.7873, 0.0257, -0.6161, 30.4);
   }
+  // ---- ゴーレムのモーション（40回目、41回目に調整） ----
+  // golem.glb は骨もアニメーションもない単一メッシュ（高さ2.6m、正面は-Z）なので、
+  // ゲームコード側で三角形を部位（胴・左右の腕・左右の太もも・左右のすね）に
+  // 分けて関節ピボットで剛体回転させる。岩の塊っぽい体なので関節の隙間は
+  // むしろ自然に見える。GLB自体は変更しない。
+  // 歩き：左右の脚を交互に前に出し、膝を曲げて足を持ち上げ、着地で体が沈み、
+  // 重心が左右に揺れ、巨大な腕が脚と逆位相に振れる、重みのある歩行。
+  // 41回目：「もっと重みのある感じに」という指摘で、着地の沈み込みを深く・
+  // 鋭くし、重心の左右移動と胴のロールを大きくし、歩行位相に緩急
+  // （体重が乗り移る間はゆっくり、振り出しは速く）を付け、腕の振れに
+  // 慣性の遅れを付けた。平均の歩幅・歩調は変えていない。
+  // 攻撃：右腕を体をひねって大きく振り上げ（溜めはゆっくり）、斜め前へ
+  // たたきつける（振り下ろしは速く）。溜めは cool の残り時間から逆算して
+  // ダメージ発生の瞬間に振り下ろし切るように合わせる（攻撃間隔は1秒）。
+  // 41回目：「空中を殴っている感じ」という指摘。40回目はダメージの瞬間に
+  // 拳が地面から1.15mも浮いていた（肩2.05m・腕の長さ1.2mなので、腕だけでは
+  // 地面に届かない）。胴を深く前に倒し（rotation.x は負が前傾。40回目は
+  // 符号が逆で反っていた）、腰を0.26m落として脚をランジ状に曲げ、
+  // ダメージの瞬間に拳の最低点が地面に接する（実測y≒0.03）ようにした。
+  var GOLEM_PIVOTS = {
+    torso: [0, 1.30, 0],
+    armL: [-0.50, 2.05, 0], armR: [0.50, 2.05, 0],
+    thighL: [-0.26, 1.30, 0], thighR: [0.26, 1.30, 0],
+    shinL: [-0.27, 0.80, 0], shinR: [0.27, 0.80, 0]
+  };
+  function golemPartOf(cx, cy) {
+    var ax = Math.abs(cx), side = cx < 0 ? 'L' : 'R';
+    if (ax > 0.44 && cy > 0.75 && cy < 2.12) return 'arm' + side;
+    if (cy >= 1.12 && ax < 0.34) return 'torso'; // 骨盤は胴に残して股の隙間を隠す
+    if (cy < 1.34) return (cy >= 0.80 ? 'thigh' : 'shin') + side;
+    return 'torso';
+  }
+  // テンプレートのメッシュを部位ごとのジオメトリに分ける（初回だけ、キャッシュする）。
+  // 頂点はピボット相対にしておき、部位グループをピボット位置に置いて回す。
+  function buildGolemParts(tpl) {
+    if (tpl.golemParts) return tpl.golemParts;
+    var srcMesh = null;
+    tpl.root.traverse(function (o) { if (!srcMesh && o.isMesh) srcMesh = o; });
+    if (!srcMesh) return null;
+    var pos = srcMesh.geometry.attributes.position.array;
+    var nor = srcMesh.geometry.attributes.normal
+      ? srcMesh.geometry.attributes.normal.array : null;
+    var idx = srcMesh.geometry.index ? srcMesh.geometry.index.array : null;
+    var buckets = {};
+    Object.keys(GOLEM_PIVOTS).forEach(function (name) {
+      buckets[name] = { pos: [], nor: [], idx: [], remap: {} };
+    });
+    var triCount = idx ? idx.length / 3 : pos.length / 9;
+    for (var t = 0; t < triCount; t++) {
+      var vi = [0, 1, 2].map(function (j) { return idx ? idx[t * 3 + j] : t * 3 + j; });
+      var cx = 0, cy = 0;
+      vi.forEach(function (v) { cx += pos[v * 3]; cy += pos[v * 3 + 1]; });
+      var name = golemPartOf(cx / 3, cy / 3);
+      var b = buckets[name], piv = GOLEM_PIVOTS[name];
+      vi.forEach(function (v) {
+        if (b.remap[v] == null) {
+          b.remap[v] = b.pos.length / 3;
+          b.pos.push(pos[v * 3] - piv[0], pos[v * 3 + 1] - piv[1], pos[v * 3 + 2] - piv[2]);
+          if (nor) b.nor.push(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]);
+        }
+        b.idx.push(b.remap[v]);
+      });
+    }
+    var parts = { material: srcMesh.material, geo: {} };
+    Object.keys(buckets).forEach(function (name) {
+      var b = buckets[name];
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.pos), 3));
+      if (nor) geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b.nor), 3));
+      geo.setIndex(b.idx);
+      parts.geo[name] = geo;
+    });
+    tpl.golemParts = parts;
+    return parts;
+  }
+  // 部位グループの階層を作る。胴（腰ピボット）の子に腕、太ももの子にすね。
+  function makeGolemModel(tpl) {
+    var parts = buildGolemParts(tpl);
+    if (!parts) return null;
+    var root = new THREE.Group();
+    var g = {};
+    // 関節の隙間を岩の球で埋める（肩・股・膝）
+    var jointBall = { armL: 0.20, armR: 0.20, thighL: 0.19, thighR: 0.19, shinL: 0.14, shinR: 0.14 };
+    Object.keys(GOLEM_PIVOTS).forEach(function (name) {
+      var grp = new THREE.Group();
+      grp.name = 'golem_' + name;
+      grp.add(new THREE.Mesh(parts.geo[name], parts.material));
+      if (jointBall[name]) {
+        var ball = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(jointBall[name], 2), parts.material);
+        ball.scale.set(1, 1.12, 0.88);
+        grp.add(ball);
+      }
+      g[name] = grp;
+    });
+    g.torso.position.set(0, 1.30, 0);
+    g.armL.position.set(-0.50, 0.75, 0); // 胴ピボット相対（肩の高さ2.05）
+    g.armR.position.set(0.50, 0.75, 0);
+    g.torso.add(g.armL); g.torso.add(g.armR);
+    g.thighL.position.set(-0.26, 1.30, 0);
+    g.thighR.position.set(0.26, 1.30, 0);
+    g.shinL.position.set(-0.01, -0.50, 0); // 太ももピボット相対（膝の高さ0.80）
+    g.shinR.position.set(0.01, -0.50, 0);
+    g.thighL.add(g.shinL); g.thighR.add(g.shinR);
+    root.add(g.torso); root.add(g.thighL); root.add(g.thighR);
+    root.userData.parts = g;
+    return root;
+  }
+  function easeInOut(k) { return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; }
+  // たたきつけた瞬間／足を踏み込んだ瞬間の土煙（煙プールの type 3）
+  function spawnDust(x, z, n, spread, up) {
+    for (var i = 0; i < n; i++) {
+      var ang = Math.random() * Math.PI * 2;
+      var r = (0.4 + Math.random() * 0.9) * spread;
+      emitParticle(smokePool,
+        x + Math.cos(ang) * 0.25, 0.12 + Math.random() * 0.15, z + Math.sin(ang) * 0.25,
+        Math.cos(ang) * r, up * (0.5 + Math.random()), Math.sin(ang) * r,
+        0.55 + Math.random() * 0.5, 0.45 + Math.random() * 0.4, 2.4, 3);
+    }
+  }
+  // ゴーレム1体分の姿勢を決める。parts が null（仮の形）のときは全身の揺れだけ。
+  function applyGolemMotion(m, a, model, parts, now, dt) {
+    if (a.gPhase == null) {
+      a.gPhase = Math.random() * 6.28; a.gWalk = 0; a.gWinded = false; a.gQuick = false;
+    }
+    var dist = Math.sqrt((m.x - a.prevX) * (m.x - a.prevX) + (m.z - a.prevZ) * (m.z - a.prevZ));
+    var speed = dt > 0 ? dist / dt : 0;
+    // 歩調は進んだ距離に合わせる（歩幅約1.07mで足が滑らない位相速度）
+    var prevPhase = a.gPhase;
+    a.gPhase += dist / 0.34;
+    // 攻撃範囲内か（game-logic.js の tick と同じ条件）
+    var foe = nearestFoe(m);
+    var rng = L.MONSTER_STATS.golem.range;
+    var inRange = (foe && Math.abs(foe.z - m.z) + Math.abs(foe.x - m.x) <= rng) ||
+      Math.abs((m.side === 'own' ? -38 : 38) - m.z) <= rng;
+    // 溜め（wind）と振り下ろし（slam）の重み。cool は攻撃時に1へ戻り、
+    // 0でダメージが発生するので、残り0.55秒から溜め始め、最後の0.13秒で
+    // 一気に振り下ろしてダメージの瞬間に着弾させる。
+    var wind = 0, slam = 0;
+    if (inRange && m.cool > 0 && m.cool < 0.55) {
+      if (m.cool > 0.13) wind = easeInOut(1 - (m.cool - 0.13) / 0.42);
+      else { var sk = 1 - m.cool / 0.13; slam = sk * sk; wind = 1 - slam; }
+      if (wind > 0.5) a.gWinded = true;
+    }
+    // 拳の着地点（41回目に実測：モデル座標で前0.78m・右0.44mの地面）
+    var fistX = m.x + (m.side === 'own' ? 0.44 : -0.44);
+    var fistZ = m.z + (m.side === 'own' ? -0.78 : 0.78);
+    if (a.attackT < 0.55) {
+      if (a.gWinded || a.gRecover) {
+        // 着弾の瞬間に土煙を拳の接地点から出す
+        if (a.gWinded && a.attackT < dt * 1.5) {
+          spawnDust(fistX, fistZ, 30, 1.9, 1.0);
+          a.gWinded = false;
+          a.gRecover = true;
+        }
+        // 少し止まってからゆっくり戻る（重さの余韻）
+        var rk = Math.max(0, (a.attackT - 0.09) / 0.46);
+        slam = Math.max(slam, 1 - easeInOut(Math.min(1, rk)));
+        wind = 0;
+      } else {
+        // 範囲に入った瞬間の初撃（溜めが間に合わない）：素早く振り下ろして戻る
+        if (a.attackT < dt * 1.5) a.gQuick = true;
+        if (a.gQuick) {
+          var qk = Math.min(1, a.attackT / 0.4);
+          slam = Math.max(slam, Math.pow(Math.sin(qk * Math.PI), 0.7));
+          if (a.attackT >= 0.16 && a.attackT - dt < 0.16) {
+            spawnDust(fistX, fistZ, 22, 1.6, 0.9);
+          }
+          if (qk >= 1) a.gQuick = false;
+        }
+      }
+    }
+    if (a.attackT >= 0.55) { a.gRecover = false; if (!inRange) a.gWinded = false; }
+    var atk = Math.min(1, wind + slam);
+    // 歩きのブレンド：動いていて攻撃中でないときだけ歩く
+    var walkTarget = (speed > 0.15 && atk < 0.3) ? 1 : 0;
+    a.gWalk += Math.max(-dt * 2.6, Math.min(dt * 2.6, walkTarget - a.gWalk));
+    var wb = a.gWalk, p = a.gPhase;
+    // 歩行位相の緩急（41回目）：足が着いて体重が乗り移る間（位相π/2の
+    // 奇数倍付近）はゆっくり、脚の振り出しは速く。平均の歩幅・歩調と
+    // 踏み込みの位相は変えない。
+    var pp = p + 0.16 * Math.sin(2 * p);
+    var s = Math.sin(pp), c = Math.cos(pp);
+    var sArm = Math.sin(pp - 0.38); // 腕は慣性で脚より少し遅れて振れる
+    // 足を踏み込んだ瞬間（位相が π/2 の奇数倍を跨いだ）に土煙
+    if (wb > 0.7 && speed > 0.15) {
+      var stepPrev = Math.floor((prevPhase - Math.PI / 2) / Math.PI);
+      var stepNow = Math.floor((p - Math.PI / 2) / Math.PI);
+      if (stepNow > stepPrev) {
+        var sideSign = (stepNow % 2 === 0) ? -1 : 1; // 踏み込んだ側の足元
+        var fx = m.side === 'own' ? sideSign * 0.3 : -sideSign * 0.3;
+        spawnDust(m.x + fx, m.z + (m.side === 'own' ? -0.45 : 0.45), 8, 0.95, 0.45);
+      }
+    }
+    var idle = Math.sin(now / 1000 * 1.3 + a.seed) * 0.012 * (1 - wb) * (1 - atk);
+    // 体の上下：着地で深く鋭く沈み、溜めで少し浮き、たたきつけでは
+    // 腰を落として拳を地面へ届かせる
+    model.position.y = (0.015 - 0.070 * Math.pow(0.5 - 0.5 * Math.cos(2 * pp), 1.4)) * wb
+      + 0.02 * wind - 0.26 * slam + idle;
+    if (!parts) {
+      // 仮の形：全身の揺れと前傾だけ（前傾は rotation.x が負）
+      model.rotation.z = 0.09 * s * wb - 0.16 * slam;
+      model.rotation.x = -0.07 * wb + 0.18 * wind - 0.85 * slam;
+      model.rotation.y = 0.13 * s * wb - 0.38 * wind + 0.30 * slam;
+      return;
+    }
+    // 脚：左右交互に前へ。膝は前に振る間に曲げて足を持ち上げる。
+    // たたきつけではランジ状に曲げて腰の落下分を吸収し、足を地面に残す
+    parts.thighL.rotation.x = 0.42 * s * wb + 0.30 * wind + 1.10 * slam;
+    parts.thighR.rotation.x = -0.42 * s * wb - 0.25 * wind - 0.82 * slam;
+    // すねの後半項は足首の代わり：踏み込んだ足が平らに着き、蹴り出しでつま先が伸びる
+    parts.shinL.rotation.x = -1.04 * Math.pow(Math.max(0, c), 1.2) * wb - 0.20 * s * wb
+      - 0.35 * wind - 1.42 * slam;
+    parts.shinR.rotation.x = -1.04 * Math.pow(Math.max(0, -c), 1.2) * wb + 0.20 * s * wb
+      - 0.10 * wind + 0.02 * slam;
+    // 胴：重心の左右移動・肩のひねり・前傾（前傾は rotation.x が負）。
+    // 溜めで反らし、たたきつけで深く前に倒し込む
+    parts.torso.rotation.x = -(0.07 - 0.03 * Math.cos(2 * pp)) * wb
+      + 0.25 * wind - 1.15 * slam + idle;
+    parts.torso.rotation.z = 0.11 * s * wb + 0.10 * wind - 0.28 * slam;
+    parts.torso.rotation.y = 0.13 * s * wb - 0.38 * wind + 0.30 * slam;
+    // 重心の左右移動：踏み込んだ足の側へ胴を寄せ、たたきつけでは拳側へ
+    parts.torso.position.x = -0.055 * s * wb - 0.03 * wind + 0.05 * slam;
+    // 左腕：歩きでは脚と逆位相に遅れて振れ、攻撃では反動で後ろへ
+    parts.armL.rotation.x = -0.58 * sArm * wb * (1 - atk) - 0.60 * wind + 0.55 * slam;
+    parts.armL.rotation.z = -0.07 - 0.08 * wind;
+    // 右腕：歩きの振れから、溜めで大きく振り上げ、地面へたたきつける
+    parts.armR.rotation.x = 0.58 * sArm * wb * (1 - atk) + 2.45 * wind + 1.50 * slam;
+    parts.armR.rotation.z = 0.07 + 0.28 * wind - 0.17 * slam;
+  }
+
   // ---- モンスターのモーション（見た目だけ。ダメージ判定は game-logic.js のまま） ----
   // スライム：ぴょんぴょんジャンプしながら進む。攻撃時は相手へ体当たりして跳ね返る。
   // ワイバーン：上下にゆらゆら浮き沈み＋傾きで飛ぶ。攻撃時はかみつき＋炎を吐く。
@@ -903,7 +1478,8 @@
           phase: Math.random() * 6.28, prevCool: m.cool, prevX: m.x, prevZ: m.z,
           attackT: 99, dirX: 0, dirZ: m.side === 'own' ? -1 : 1,
           hopY: 0, squash: 99, seed: Math.random() * 10,
-          combat: 0, bones: null, bonesModel: null // ワイバーンの戦闘態勢のブレンドと骨キャッシュ
+          combat: 0, bones: null, bonesModel: null, // ワイバーンの戦闘態勢のブレンドと骨キャッシュ
+          mouth: new THREE.Vector3(), face: new THREE.Vector3(0, 0, -1), mouthOk: false // 炎の口元（実測）と体の正面
         };
       }
       // 攻撃した瞬間を検知（cool が1近くに跳ね上がった）
@@ -911,7 +1487,7 @@
         var d = attackDir(m);
         a.dirX = d.x; a.dirZ = d.z;
         a.attackT = 0;
-        if (m.kind === 'wyvern') spawnFire(m, d, a.combat);
+        if (m.kind === 'wyvern') spawnFire(m, d, a);
       }
       a.prevCool = m.cool;
       a.attackT += dt;
@@ -973,6 +1549,25 @@
             a.bonesModel = model;
           }
           applyWyvernCombatPose(model, a.bones, a.combat);
+          // 炎の口元を姿勢適用後の頭・顎骨の実位置から測る（37回目）。
+          // getWorldPosition は祖先の matrixWorld を更新してから読むので、
+          // このフレームの mixer・骨オフセット・前傾・突進が全部入る。
+          // 口元は頭と顎の中点から正面へ0.35m（鼻先あたり）に出し、
+          // 炎が頭の中から湧いたり頭にめり込んだりしないようにする。
+          if (a.bones.head && a.bones.jaw) {
+            a.bones.head.getWorldPosition(_headPos);
+            a.bones.jaw.getWorldPosition(_jawPos);
+            model.getWorldDirection(_faceDir).negate(); // モデルの正面は -Z
+            a.face.copy(_faceDir);
+            a.mouth.copy(_headPos).lerp(_jawPos, 0.5).addScaledVector(_faceDir, 0.35);
+            a.mouthOk = true;
+          } else {
+            a.mouthOk = false;
+          }
+        } else if (m.kind === 'golem') {
+          // 歩行と片手のたたきつけ（40回目）。部位があれば関節回転、
+          // 仮の形のときは全身の揺れだけ。
+          applyGolemMotion(m, a, model, model.userData.parts || null, now, dt);
         }
       }
       a.prevX = m.x; a.prevZ = m.z;
@@ -1065,8 +1660,7 @@
     bullets.length = 0;
     flashes.forEach(function (f) { scene.remove(f.mesh); });
     flashes.length = 0;
-    fires.forEach(function (f) { scene.remove(f.mesh); f.mesh.material.dispose(); });
-    fires.length = 0;
+    resetFires();
     state = L.createGame();
     enemySummonTimer = 1.5;
     resetPlayer();
@@ -1332,8 +1926,10 @@
       camera.updateProjectionMatrix();
     }
     updateBullets(dt);
-    updateFires(dt);
+    // 姿勢（syncMonsters）を先に確定してから炎を出す。逆順だと炎の
+    // 口元が1フレーム前の頭位置になり、突進中は根元が口からずれる。
     syncMonsters(now, dt);
+    updateFires(dt);
     updateHud();
     if (state.over) {
       setAds(false);
