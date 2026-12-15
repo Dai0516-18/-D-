@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FPS×戦略 試作版</title>
+<title>戦略×FPS モンスターコマンド 試作版 v49</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#223;font-family:sans-serif;color:#fff}
   body.nocursor, body.nocursor *{cursor:none !important}
@@ -25,29 +25,64 @@
   .sum.locked{opacity:.45;border-color:#888;cursor:not-allowed}
   .sum b{font-size:15px}
   #msg{position:absolute;left:50%;bottom:110px;transform:translateX(-50%);font-size:16px;text-shadow:0 2px 4px #000}
+  #deathMsg{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;font-size:30px;font-weight:bold;color:#ff8a8a;text-shadow:0 3px 8px #000;line-height:1.5}
+  #deathMsg small{display:block;font-size:18px;color:#fff;font-weight:normal}
+  #dmgDir{position:absolute;left:50%;top:50%;font-size:26px;color:#ff4444;text-shadow:0 0 6px #f00;opacity:0;pointer-events:none}
   #ver{position:absolute;right:12px;top:12px;font-size:12px;opacity:.75;text-shadow:0 1px 2px #000}
   #cursorHint{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);font-size:14px;text-shadow:0 2px 4px #000}
   .overlay{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;z-index:5}
   .overlay h1{margin:0;font-size:30px}
   .overlay p{margin:0;color:#ddd;line-height:1.7}
   .overlay button{pointer-events:auto;font-size:18px;padding:12px 28px;border-radius:10px;border:0;background:#ffd94d;cursor:pointer}
-  .hidden{display:none}
+  .hidden{display:none !important}
+  #titleScreen{position:fixed;inset:0;z-index:20;cursor:pointer;background:#101820}
+  #titleScreen img{width:100%;height:100%;object-fit:cover;display:block}
+  #titleVer{position:absolute;right:16px;bottom:12px;font-size:14px;font-weight:bold;text-shadow:0 2px 5px #000}
+  .menuScreen{position:fixed;inset:0;z-index:15;background:linear-gradient(160deg,rgba(8,18,32,.92),rgba(25,35,48,.88));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px;box-sizing:border-box;overflow:auto}
+  .menuScreen h1{margin:0;font-size:34px;letter-spacing:.08em;text-shadow:0 3px 8px #000}
+  .menuScreen h2{margin:4px 0 0;font-size:20px}
+  .coinBox{font-size:20px;font-weight:bold;background:#0009;border:1px solid #ffd94d;border-radius:999px;padding:7px 18px;color:#ffe98a}
+  .stageRow,.diffRow{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+  .stageCard,.diffCard{width:210px;padding:16px;border:3px solid #ffffff55;border-radius:14px;background:#162636dd;cursor:pointer;text-align:center;box-sizing:border-box}
+  .stageCard.selected{border-color:#ffd94d;background:#29445f}
+  .stageCard .icon{font-size:42px;line-height:1.1}
+  .stageCard b,.diffCard b{font-size:22px}
+  .diffCard:hover,.stageCard:hover{border-color:#fff}
+  .diffCard .reward{color:#ffe98a;font-weight:bold;font-size:18px;margin:8px 0}
+  .upgradePanel{width:min(760px,96vw);background:#0c1826cc;border:1px solid #ffffff44;border-radius:14px;padding:12px 16px;box-sizing:border-box}
+  .upgradeRow{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #ffffff22}
+  .upgradeRow:last-child{border-bottom:0}
+  .upgradeRow .name{font-weight:bold;font-size:17px}
+  .upgradeRow .effect{color:#cfe2f5;font-size:13px;margin-top:2px}
+  .pips{letter-spacing:2px;color:#ffd94d;font-size:13px;white-space:nowrap}
+  .menuBtn{pointer-events:auto;font-size:18px;font-weight:bold;padding:12px 30px;border-radius:10px;border:0;background:#ffd94d;color:#231a00;cursor:pointer}
+  .menuBtn.sub{background:#dbe7f3}
+  .upgradeBtn{font-size:15px;font-weight:bold;padding:9px 14px;border-radius:8px;border:0;background:#ffd94d;color:#231a00;cursor:pointer;min-width:128px}
+  .upgradeBtn:disabled{background:#5a6570;color:#cbd5df;cursor:not-allowed}
+  .btnRow{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  #resultScreen{background:radial-gradient(circle at 50% 35%,rgba(50,70,95,.88),rgba(0,0,0,.94))}
+  #resultTitle{font-size:64px;letter-spacing:.08em;margin:0;text-shadow:0 5px 18px #000}
+  #resultTitle.win{color:#ffe14d}#resultTitle.lose{color:#ff6b6b}
+  #resultStats{font-size:20px;line-height:1.8;text-align:center}
+  @media(max-width:700px){.menuScreen{justify-content:flex-start}.upgradeRow{grid-template-columns:1fr auto}.pips{display:none}#resultTitle{font-size:44px}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud">
   <div id="log"></div>
-  <div id="ver">v41</div>
+  <div id="ver">v49</div>
   <div id="top">
-    <div id="timer">0:30</div>
+    <div id="timer">3:00</div>
     <div class="bar" id="ownHpBar"><i style="width:100%"></i></div>
     <div class="bar" id="enemyHpBar"><i style="width:100%"></i></div>
     <div class="bar" id="energyBar"><i style="width:20%"></i></div>
-    <div id="xp">エネルギー 20 / 100　Lv1　経験値 0/100</div>
+    <div id="xp">エネルギー 40 / 100　Lv1　経験値 0/100</div>
   </div>
-  <div id="hp">HP 100</div>
+  <div id="hp">HP 2000</div>
   <div id="cross">＋</div>
+  <div id="dmgDir">▲</div>
+  <div id="deathMsg" class="hidden"></div>
   <div id="msg"></div>
   <div id="cursorHint" class="hidden">カーソル表示中。クリックするとまた消えるよ</div>
   <div id="summons">
@@ -56,21 +91,37 @@
     <div class="sum" data-kind="wyvern"><b>ワイバーン</b><br>3キー<br><span class="cost"></span></div>
   </div>
 </div>
-<div class="overlay" id="start">
-  <h1>FPS×戦略 試作版 v41</h1>
-  <p>【デバッグ用一時設定】30秒間、ゴーレムは10秒後、ワイバーンは20秒後から呼べる。解放後のモンスターは無料で出せる。本番は3分・60秒・120秒に戻す。<br>
-  モンスターを呼んで敵の本丸を壊そう。<br>
-  WASDで移動、マウスを動かすだけで向きが変わる。左クリックで単発（連打でたくさん撃てる）、右クリック長押しでADS（ズームして狙う）。<br>
-  開始したらクリックでカーソルが消えるよ。ESCでカーソルを戻せるよ。<br>
-  1/2/3キーで召喚。スライムは最初から、ゴーレムは10秒後、ワイバーンは20秒後から呼べる。<br>
-  ステージは雨：水スライムのコスト1.5倍、炎ワイバーンの威力半減。<br>
-  スライム・ゴーレム・ワイバーンはUnityのZipのモデルを使っているよ。ワイバーンは羽をはばたかせるよ。</p>
-  <button id="startBtn">ゲーム開始</button>
+<div id="titleScreen" title="クリックして進む">
+  <img id="titleImg" src="assets/title.jpg" alt="戦略×FPS モンスターコマンド">
+  <div id="titleVer">試作版 v49</div>
 </div>
-<div class="overlay hidden" id="end">
-  <h1 id="endTitle"></h1>
-  <p id="endStats"></p>
-  <button id="againBtn">もう一度遊ぶ</button>
+<div class="menuScreen hidden" id="setupScreen">
+  <h1>ステージ選択・櫓強化</h1>
+  <div class="coinBox">🪙 コイン <span id="coinBalance">1000</span></div>
+  <div class="stageRow">
+    <div class="stageCard selected" data-stage="city"><div class="icon">🏙️</div><b>街</b><div>建物が並ぶ市街地</div></div>
+    <div class="stageCard" data-stage="forest"><div class="icon">🌲</div><b>森</b><div>木々に囲まれた戦場</div></div>
+  </div>
+  <div class="upgradePanel" id="upgradePanel"></div>
+  <div class="btnRow">
+    <button class="menuBtn sub" id="setupBackBtn">タイトルへ戻る</button>
+    <button class="menuBtn" id="setupNextBtn">次へ：難易度選択</button>
+  </div>
+</div>
+<div class="menuScreen hidden" id="difficultyScreen">
+  <h1>難易度選択</h1>
+  <div class="coinBox">🪙 コイン <span id="coinBalance2">1000</span></div>
+  <div class="diffRow" id="diffRow"></div>
+  <p>難易度を選ぶと準備完了で戦闘が始まります（3分間）</p>
+  <button class="menuBtn sub" id="diffBackBtn">ステージ・強化へ戻る</button>
+</div>
+<div class="menuScreen hidden" id="resultScreen">
+  <h1 id="resultTitle">YOU WIN</h1>
+  <div id="resultStats"></div>
+  <div class="btnRow">
+    <button class="menuBtn" id="resultBackBtn">ステージ選択・櫓強化へ戻る</button>
+    <button class="menuBtn sub" id="resultTitleBtn">タイトルへ戻る</button>
+  </div>
 </div>
 <script src="assets/three.min.js"></script>
 <script src="game-logic.js"></script>
@@ -79,12 +130,32 @@
   'use strict';
   // Three.js / ルールが読めなかったときは、死んだ開始ボタンにしない
   if (typeof THREE === 'undefined' || !window.FPSLogic) {
-    var sb = document.getElementById('startBtn');
-    if (sb) sb.textContent = '読み込みに失敗したよ。もう一度開き直してみて';
+    var tv = document.getElementById('titleVer');
+    if (tv) tv.textContent = '読み込みに失敗したよ。もう一度開き直してみて';
     return;
   }
   var L = window.FPSLogic;
-  var state = L.createGame();
+  // ---- 画面遷移とセーブデータ（47回目） ----
+  // title -> setup（ステージ選択・櫓強化）-> difficulty -> battle
+  // -> exploding（櫓破壊時）-> result -> setup / title
+  var screen = 'title';
+  var selectedStage = 'city';
+  var selectedDifficulty = 'beginner';
+  var PROFILE_KEY = 'monster-command-profile-v1';
+  function loadProfile() {
+    try {
+      var raw = window.localStorage && window.localStorage.getItem(PROFILE_KEY);
+      if (raw) return L.sanitizeProfile(JSON.parse(raw));
+    } catch (e) {}
+    return L.defaultProfile();
+  }
+  var profile = loadProfile();
+  function saveProfile() {
+    try {
+      if (window.localStorage) window.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    } catch (e) {}
+  }
+  var state = L.createGame({ stage: selectedStage, difficulty: selectedDifficulty, upgrades: profile.upgrades });
   var canvas = document.getElementById('c');
 
   // ---- Three.js の画面 ----
@@ -107,19 +178,109 @@
     new THREE.MeshLambertMaterial({ color: 0x5a7d4a }));
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
-  // 本丸は城の天守風に作り込む：石垣の台座＋2段の天守＋屋根＋門・柱・窓・旗・のぼり。
-  // 石垣・天守・屋根は当たり判定あり（userData.type='base'）。窓・柱・旗などの飾りは
-  // 当たり判定なし（弾はすり抜けて後ろの天守に当たる）。
+  // ---- 櫓・防衛システム共通の手続きモデル素材（48回目） ----
+  // ジオメトリとマテリアルは共有し、頂点カラーのまだらで石・漆喰・木・
+  // 屋根瓦の質感を出す。テクスチャ画像は使わない。
+  var modelGeoCache = {};
+  var modelMatCache = {};
+  function modelHash(x, y, z) {
+    var n = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+    return n - Math.floor(n);
+  }
+  function paintVertices(geo, hex, amount, cell) {
+    var pos = geo.attributes.position;
+    var colors = new Float32Array(pos.count * 3);
+    var base = new THREE.Color(hex);
+    var c = new THREE.Color();
+    for (var i = 0; i < pos.count; i++) {
+      var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      var cellNoise = modelHash(
+        Math.floor((x + 20) / cell), Math.floor((y + 20) / cell), Math.floor((z + 20) / cell));
+      var fineNoise = modelHash(x * 3.1, y * 3.7, z * 2.9);
+      var shade = 1 - amount / 2 + amount * (cellNoise * 0.72 + fineNoise * 0.28);
+      c.copy(base).multiplyScalar(shade);
+      colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }
+  function cachedModelGeo(key, maker) {
+    if (!modelGeoCache[key]) modelGeoCache[key] = maker();
+    return modelGeoCache[key];
+  }
+  function texturedBox(w, h, d, hex, amount, cell) {
+    var key = 'box|' + w + '|' + h + '|' + d + '|' + hex + '|' + amount + '|' + cell;
+    return cachedModelGeo(key, function () {
+      var sx = Math.max(1, Math.min(8, Math.round(w / 1.15)));
+      var sy = Math.max(1, Math.min(6, Math.round(h / 1.15)));
+      var sz = Math.max(1, Math.min(8, Math.round(d / 1.15)));
+      return paintVertices(new THREE.BoxGeometry(w, h, d, sx, sy, sz), hex, amount, cell || 1.15);
+    });
+  }
+  function texturedCylinder(rt, rb, h, seg, hex, amount) {
+    var key = 'cyl|' + rt + '|' + rb + '|' + h + '|' + seg + '|' + hex + '|' + amount;
+    return cachedModelGeo(key, function () {
+      return paintVertices(new THREE.CylinderGeometry(rt, rb, h, seg, 3), hex, amount, 0.85);
+    });
+  }
+  function roofGeometry(radius, height, depthScale, hex) {
+    var key = 'roof|' + radius + '|' + height + '|' + depthScale + '|' + hex;
+    return cachedModelGeo(key, function () {
+      var geo = new THREE.ConeGeometry(radius, height, 4, 3);
+      geo.applyMatrix4(new THREE.Matrix4().makeScale(1, 1, depthScale));
+      return paintVertices(geo, hex, 0.34, 0.72);
+    });
+  }
+  function vertexMaterial(roughness) {
+    var key = 'vc|' + roughness;
+    if (!modelMatCache[key]) {
+      modelMatCache[key] = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: roughness == null ? 0.94 : roughness,
+        metalness: 0.02, flatShading: true
+      });
+    }
+    return modelMatCache[key];
+  }
+  function plainMaterial(hex, roughness, metalness) {
+    var key = 'plain|' + hex + '|' + roughness + '|' + metalness;
+    if (!modelMatCache[key]) {
+      modelMatCache[key] = new THREE.MeshStandardMaterial({
+        color: hex, roughness: roughness == null ? 0.82 : roughness,
+        metalness: metalness || 0, flatShading: true
+      });
+    }
+    return modelMatCache[key];
+  }
+  function glowMaterial(hex) {
+    var key = 'glow|' + hex;
+    if (!modelMatCache[key]) modelMatCache[key] = new THREE.MeshBasicMaterial({ color: hex });
+    return modelMatCache[key];
+  }
+
+  // 本丸は城の天守風に作り込む（48回目）：石垣の石積み・隅櫓・木組み・
+  // 瓦屋根・門・窓明かり・旗・のぼり・松明まで入れる。石垣・天守・屋根は
+  // 当たり判定あり（userData.type='base'）で、大きさと配置は従来どおり。
+  // 窓・柱・旗・松明などの飾りは当たり判定なし。
   // facing は門のある方向（自軍 -1＝敵側、敵軍 +1＝自軍側）。
   function makeBase(z, color, facing) {
     var g = new THREE.Group();
-    var stone = new THREE.MeshLambertMaterial({ color: 0x8d8d94 });
-    var stoneDark = new THREE.MeshLambertMaterial({ color: 0x75757c });
-    var plaster = new THREE.MeshLambertMaterial({ color: 0xf2ead8 });
-    var roofMat = new THREE.MeshLambertMaterial({ color: 0x333344 });
-    var wood = new THREE.MeshLambertMaterial({ color: 0x5a3a22 });
-    var dark = new THREE.MeshLambertMaterial({ color: 0x22222e });
-    var faction = new THREE.MeshLambertMaterial({ color: color });
+    var stoneMat = vertexMaterial(0.98);
+    var plasterMat = vertexMaterial(0.92);
+    var roofMat = vertexMaterial(0.88);
+    var woodMat = vertexMaterial(0.9);
+    var darkMat = plainMaterial(0x20242c, 0.72, 0.18);
+    var ironMat = plainMaterial(0x3a414c, 0.48, 0.62);
+    var goldMat = plainMaterial(0xd8a928, 0.38, 0.55);
+    var factionMat = plainMaterial(color, 0.78, 0.04);
+    var factionDarkMat = plainMaterial(
+      new THREE.Color(color).multiplyScalar(0.58).getHex(), 0.84, 0.03);
+    var windowMat = glowMaterial(0xffd98a);
+    var flameMat = glowMaterial(0xff9a2e);
+    var whiteMat = plainMaterial(0xf4ecd8, 0.9, 0);
+    var scorchMats = [];
+    var flags = [];
+    var flames = [];
+
     function part(geo, mat, x, y, zz, isHit) {
       var m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, zz);
@@ -127,49 +288,316 @@
       g.add(m);
       return m;
     }
-    // 石垣（2段の台座）
-    part(new THREE.BoxGeometry(14, 2, 10), stone, 0, 1, 0, true);
-    part(new THREE.BoxGeometry(12, 1.5, 8.5), stoneDark, 0, 2.75, 0, true);
-    // 天守1段目（陣営色。ここが当たり判定の中心）
-    part(new THREE.BoxGeometry(10, 6, 6), faction, 0, 6.5, 0, true);
-    // 1段目の屋根（四角すい）
-    var roof1 = part(new THREE.ConeGeometry(7.5, 2.5, 4), roofMat, 0, 10.75, 0, true);
+    function box(w, h, d, hex, amount, x, y, zz, isHit, mat) {
+      return part(texturedBox(w, h, d, hex, amount == null ? 0.28 : amount),
+        mat || vertexMaterial(0.94), x, y, zz, isHit);
+    }
+    function plainBox(w, h, d, mat, x, y, zz, isHit) {
+      var key = 'pbox|' + w + '|' + h + '|' + d;
+      var geo = cachedModelGeo(key, function () { return new THREE.BoxGeometry(w, h, d); });
+      return part(geo, mat, x, y, zz, isHit);
+    }
+    function cylinder(rt, rb, h, seg, hex, amount, x, y, zz, isHit) {
+      return part(texturedCylinder(rt, rb, h, seg, hex, amount == null ? 0.3 : amount),
+        stoneMat, x, y, zz, isHit);
+    }
+    function addWindow(x, y, zz, rotY, scale) {
+      var w = new THREE.Group();
+      w.position.set(x, y, zz);
+      w.rotation.y = rotY;
+      w.scale.setScalar(scale || 1);
+      var frame = new THREE.Mesh(texturedBox(1.05, 1.3, 0.16, 0x4a2f1d, 0.22), woodMat);
+      var pane = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 1.02), windowMat);
+      pane.position.z = 0.095;
+      var barV = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.02, 0.04), darkMat);
+      barV.position.z = 0.12;
+      var barH = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.07, 0.04), darkMat);
+      barH.position.z = 0.12;
+      var sill = new THREE.Mesh(texturedBox(1.25, 0.16, 0.34, 0x6d6257, 0.3), stoneMat);
+      sill.position.set(0, -0.72, 0.08);
+      w.add(frame); w.add(pane); w.add(barV); w.add(barH); w.add(sill);
+      g.add(w);
+      return w;
+    }
+    function addBanner(x, y, zz, phase) {
+      var pole = part(new THREE.CylinderGeometry(0.06, 0.06, 3.4, 6), ironMat, x, y, zz, false);
+      var clothPivot = new THREE.Group();
+      clothPivot.position.set(x, y + 1.25, zz);
+      var cloth = new THREE.Mesh(texturedBox(0.82, 2.45, 0.07, color, 0.16), vertexMaterial(0.9));
+      cloth.position.y = -1.2;
+      var emblem = new THREE.Mesh(new THREE.CircleGeometry(0.27, 20), whiteMat);
+      emblem.position.set(0, -0.72, facing * 0.055);
+      if (facing < 0) emblem.rotation.y = Math.PI;
+      clothPivot.add(cloth); clothPivot.add(emblem);
+      g.add(clothPivot);
+      flags.push({ obj: clothPivot, phase: phase, amount: 0.1 });
+      return pole;
+    }
+    function addTorch(x, y, zz, phase) {
+      var post = part(new THREE.CylinderGeometry(0.07, 0.09, 1.25, 7), ironMat, x, y, zz, false);
+      part(new THREE.CylinderGeometry(0.34, 0.16, 0.32, 9), ironMat, x, y + 0.72, zz, false);
+      var flame = part(new THREE.ConeGeometry(0.27, 0.78, 9), flameMat, x, y + 1.18, zz, false);
+      var core = part(new THREE.SphereGeometry(0.17, 9, 7), glowMaterial(0xffe08a),
+        x, y + 1.02, zz, false);
+      flames.push({ obj: flame, core: core, phase: phase });
+      return post;
+    }
+    function addScorch(x, y, zz, w, h, rotY) {
+      var mat = new THREE.MeshBasicMaterial({
+        color: 0x090909, transparent: true, opacity: 0, depthWrite: false
+      });
+      var m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      m.position.set(x, y, zz);
+      m.rotation.y = rotY || 0;
+      m.renderOrder = 4;
+      g.add(m);
+      scorchMats.push(mat);
+      return m;
+    }
+
+    // 石垣（2段の台座）。寸法と当たり判定は従来どおり。
+    box(14, 2, 10, 0x83838b, 0.42, 0, 1, 0, true, stoneMat);
+    box(12, 1.5, 8.5, 0x74747d, 0.44, 0, 2.75, 0, true, stoneMat);
+    // 石積みの目地（前面・側面の横目地とずらした縦目地）
+    [0.62, 1.28].forEach(function (y) {
+      plainBox(13.7, 0.09, 0.08, darkMat, 0, y, facing * 5.03, false);
+      plainBox(0.08, 0.09, 9.7, darkMat, -7.03, y, 0, false);
+      plainBox(0.08, 0.09, 9.7, darkMat, 7.03, y, 0, false);
+    });
+    for (var sx = -6; sx <= 6; sx += 1.5) {
+      plainBox(0.08, 0.58, 0.08, darkMat, sx + ((sx / 1.5) % 2 ? 0.35 : 0),
+        0.95, facing * 5.04, false);
+    }
+    [2.35, 3.05].forEach(function (y) {
+      plainBox(11.7, 0.08, 0.08, darkMat, 0, y, facing * 4.28, false);
+    });
+    // 四隅の大きな隅石
+    [[-6.65, -4.65], [6.65, -4.65], [-6.65, 4.65], [6.65, 4.65]].forEach(function (p) {
+      box(0.85, 2.05, 0.85, 0x9a9aa1, 0.36, p[0], 1.02, p[1], false, stoneMat);
+    });
+    // 石垣上の胸壁と狭間
+    plainBox(12.2, 0.42, 0.38, stoneMat, 0, 3.72, facing * 4.05, false);
+    for (var cx = -5.4; cx <= 5.41; cx += 1.35) {
+      box(0.72, 0.55, 0.42, 0x8b8b93, 0.34, cx, 4.12, facing * 4.05, false, stoneMat);
+    }
+    [-1, 1].forEach(function (side) {
+      plainBox(0.38, 0.42, 8.2, stoneMat, side * 5.9, 3.72, 0, false);
+      for (var cz = -3.4; cz <= 3.41; cz += 1.7) {
+        box(0.42, 0.55, 0.72, 0x8b8b93, 0.34, side * 5.9, 4.12, cz, false, stoneMat);
+      }
+    });
+
+    // 隅櫓（前側は大きく、後ろ側は小さく）
+    [[-5.25, facing * 3.25, 1.28, 4.9], [5.25, facing * 3.25, 1.28, 4.9],
+     [-5.25, -facing * 3.25, 1.05, 4.0], [5.25, -facing * 3.25, 1.05, 4.0]
+    ].forEach(function (p, idx) {
+      cylinder(p[2] * 0.88, p[2], p[3], 10, 0x7c7c85, 0.4, p[0], 2.0 + p[3] / 2, p[1], false);
+      var band = part(new THREE.CylinderGeometry(p[2] * 0.94, p[2] * 0.94, 0.34, 10),
+        factionMat, p[0], 2.0 + p[3] - 0.45, p[1], false);
+      var roof = part(roofGeometry(p[2] * 1.48, 1.25, 1, 0x2e3542), roofMat,
+        p[0], 2.0 + p[3] + 0.62, p[1], false);
+      roof.rotation.y = Math.PI / 4;
+      part(new THREE.SphereGeometry(0.16, 8, 6), goldMat,
+        p[0], 2.0 + p[3] + 1.32, p[1], false);
+      if (idx < 2) {
+        addWindow(p[0], 5.55, p[1] + facing * (p[2] * 0.9), facing > 0 ? 0 : Math.PI, 0.72);
+      }
+    });
+
+    // 天守1段目（陣営色を残しつつ木組みと漆喰の質感を付ける）
+    box(10, 6, 6, color, 0.2, 0, 6.5, 0, true, vertexMaterial(0.9));
+    // 木組みの柱と梁（前面・側面）
+    [-4.65, -2.35, 2.35, 4.65].forEach(function (x) {
+      box(0.42, 6.05, 0.24, 0x4c301d, 0.3, x, 6.5, facing * 3.08, false, woodMat);
+    });
+    [3.75, 6.45, 9.18].forEach(function (y) {
+      box(10.15, 0.38, 0.26, 0x54351f, 0.3, 0, y, facing * 3.09, false, woodMat);
+    });
+    [-1, 1].forEach(function (side) {
+      [-2.55, 0, 2.55].forEach(function (zz) {
+        box(0.24, 6.05, 0.42, 0x4c301d, 0.3, side * 5.08, 6.5, zz, false, woodMat);
+      });
+      [3.75, 9.18].forEach(function (y) {
+        box(0.26, 0.38, 6.15, 0x54351f, 0.3, side * 5.09, y, 0, false, woodMat);
+      });
+      addWindow(side * 5.14, 7.55, -1.25, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0.9);
+      addWindow(side * 5.14, 7.55, 1.25, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0.9);
+    });
+    // 陣営色の帯と紋
+    plainBox(10.2, 0.62, 6.2, factionDarkMat, 0, 8.55, 0, false);
+    var crest = part(new THREE.CylinderGeometry(0.58, 0.58, 0.14, 24), goldMat,
+      0, 8.55, facing * 3.18, false);
+    crest.rotation.x = Math.PI / 2;
+    var crestCore = part(new THREE.CylinderGeometry(0.34, 0.34, 0.17, 24), factionMat,
+      0, 8.55, facing * 3.2, false);
+    crestCore.rotation.x = Math.PI / 2;
+
+    // 門（アーチ状の暗い開口＋木の両開き戸＋鉄の鋲と環＋石段）
+    box(3.15, 3.65, 0.34, 0x171a20, 0.12, 0, 5.15, facing * 3.08, false, darkMat);
+    var arch = part(new THREE.CylinderGeometry(1.58, 1.58, 0.36, 20, 1, false, 0, Math.PI),
+      darkMat, 0, 6.95, facing * 3.08, false);
+    arch.rotation.x = Math.PI / 2;
+    arch.rotation.z = facing > 0 ? 0 : Math.PI;
+    [-0.72, 0.72].forEach(function (x) {
+      box(1.38, 3.25, 0.2, 0x65401f, 0.38, x, 5.05, facing * 3.3, false, woodMat);
+      [-0.42, 0, 0.42].forEach(function (dx) {
+        plainBox(0.07, 3.1, 0.05, darkMat, x + dx, 5.05, facing * 3.43, false);
+      });
+      [4.05, 5.05, 6.05].forEach(function (y) {
+        plainBox(1.3, 0.16, 0.06, ironMat, x, y, facing * 3.44, false);
+        [-0.45, 0, 0.45].forEach(function (dx) {
+          part(new THREE.SphereGeometry(0.075, 7, 5), goldMat,
+            x + dx, y, facing * 3.5, false);
+        });
+      });
+      var ring = part(new THREE.TorusGeometry(0.24, 0.045, 7, 18), ironMat,
+        x > 0 ? 0.28 : -0.28, 5.15, facing * 3.52, false);
+    });
+    box(4.1, 0.48, 0.65, 0x4c301d, 0.3, 0, 7.18, facing * 3.28, false, woodMat);
+    [-1.85, 1.85].forEach(function (x) {
+      box(0.52, 3.9, 0.55, 0x54351f, 0.3, x, 5.25, facing * 3.3, false, woodMat);
+      addTorch(x * 1.28, 4.05, facing * 3.72, x);
+    });
+    for (var step = 0; step < 3; step++) {
+      box(4.4 - step * 0.45, 0.34, 0.78, 0x8a8a91, 0.36,
+        0, 3.28 - step * 0.34, facing * (3.65 + step * 0.62), false, stoneMat);
+    }
+    addBanner(-3.15, 5.25, facing * 3.48, 0.4);
+    addBanner(3.15, 5.25, facing * 3.48, 2.2);
+    [-3.55, 3.55].forEach(function (x) {
+      addWindow(x, 7.45, facing * 3.16, facing > 0 ? 0 : Math.PI, 1);
+    });
+
+    // 1段目の回廊・欄干と屋根
+    box(11.0, 0.34, 7.0, 0x5b3a22, 0.32, 0, 9.62, 0, false, woodMat);
+    for (var rx = -5.1; rx <= 5.11; rx += 0.85) {
+      plainBox(0.11, 0.72, 0.11, ironMat, rx, 10.12, facing * 3.38, false);
+    }
+    plainBox(10.7, 0.13, 0.13, ironMat, 0, 10.48, facing * 3.38, false);
+    var roof1 = part(roofGeometry(7.5, 2.5, 0.68, 0x303947), roofMat, 0, 10.95, 0, true);
     roof1.rotation.y = Math.PI / 4;
-    // 天守2段目（白壁）
-    part(new THREE.BoxGeometry(7, 3.5, 4.5), plaster, 0, 13.75, 0, true);
-    // 2段目の屋根（四角すい）
-    var roof2 = part(new THREE.ConeGeometry(5.5, 2.5, 4), roofMat, 0, 16.75, 0, true);
+    box(11.5, 0.34, 7.55, 0x252c38, 0.26, 0, 9.82, 0, false, roofMat);
+    box(6.4, 0.34, 0.55, 0x465364, 0.3, 0, 12.18, 0, false, roofMat);
+    [-3.25, 3.25].forEach(function (x) {
+      var ornament = part(new THREE.ConeGeometry(0.34, 0.95, 8), goldMat, x, 12.55, 0, false);
+      ornament.rotation.z = x > 0 ? -0.5 : 0.5;
+    });
+    // 屋根瓦の筋（前面の斜面）
+    for (var tx = -2.1; tx <= 2.11; tx += 1.05) {
+      var rib = plainBox(0.13, 3.45, 0.1, plainMaterial(0x465364, 0.82, 0.08),
+        tx, 10.92, facing * 1.62, false);
+      rib.rotation.x = -facing * 0.98;
+    }
+
+    // 天守2段目（白壁＋木組み）
+    box(7, 3.5, 4.5, 0xf0e6d2, 0.18, 0, 13.75, 0, true, plasterMat);
+    [-3.28, -1.1, 1.1, 3.28].forEach(function (x) {
+      box(0.34, 3.55, 0.22, 0x4c301d, 0.3, x, 13.75, facing * 2.32, false, woodMat);
+    });
+    [12.15, 15.32].forEach(function (y) {
+      box(7.15, 0.32, 0.24, 0x54351f, 0.3, 0, y, facing * 2.33, false, woodMat);
+    });
+    plainBox(7.15, 0.48, 4.65, factionMat, 0, 14.82, 0, false);
+    [-1.9, 1.9].forEach(function (x) {
+      addWindow(x, 13.75, facing * 2.42, facing > 0 ? 0 : Math.PI, 0.92);
+    });
+    [-1, 1].forEach(function (side) {
+      addWindow(side * 3.58, 13.75, 0, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0.85);
+      addTorch(side * 4.15, 12.25, facing * 2.65, side * 1.7);
+    });
+
+    // 2段目の屋根と頂部の旗
+    box(8.6, 0.32, 5.9, 0x252c38, 0.26, 0, 15.62, 0, false, roofMat);
+    var roof2 = part(roofGeometry(5.5, 2.5, 0.68, 0x303947), roofMat, 0, 16.85, 0, true);
     roof2.rotation.y = Math.PI / 4;
-    // てっぺんの飾り（金色）
-    part(new THREE.BoxGeometry(0.5, 0.9, 0.5),
-      new THREE.MeshLambertMaterial({ color: 0xd8a928 }), 0, 18.4, 0, false);
-    // 門（戦場側の面）と門柱
-    part(new THREE.BoxGeometry(2.6, 3.2, 0.5), wood, 0, 5, facing * 3.1, false);
-    part(new THREE.BoxGeometry(0.5, 3.2, 0.5), wood, -1.6, 5, facing * 3.2, false);
-    part(new THREE.BoxGeometry(0.5, 3.2, 0.5), wood, 1.6, 5, facing * 3.2, false);
-    // 1段目の柱（四隅）
-    [[-4.6, -2.6], [4.6, -2.6], [-4.6, 2.6], [4.6, 2.6]].forEach(function (p) {
-      part(new THREE.BoxGeometry(0.5, 6, 0.5), plaster, p[0], 6.5, p[1], false);
+    box(4.7, 0.32, 0.5, 0x465364, 0.3, 0, 18.08, 0, false, roofMat);
+    [-2.4, 2.4].forEach(function (x) {
+      var ornament2 = part(new THREE.ConeGeometry(0.3, 0.85, 8), goldMat, x, 18.42, 0, false);
+      ornament2.rotation.z = x > 0 ? -0.52 : 0.52;
     });
-    // 窓（1段目の戦場側に3つ、2段目に2つ）
-    [-3, 0, 3].forEach(function (x) {
-      part(new THREE.BoxGeometry(0.9, 1.1, 0.2), dark, x, 7.5, facing * 3.05, false);
-    });
-    [-1.8, 1.8].forEach(function (x) {
-      part(new THREE.BoxGeometry(0.8, 1, 0.2), dark, x, 14, facing * 2.3, false);
-    });
-    // 旗（てっぺん、陣営色）
-    part(new THREE.CylinderGeometry(0.07, 0.07, 3, 6), wood, 0, 19.3, 0, false);
-    part(new THREE.BoxGeometry(1.8, 1, 0.06), faction, 0.95, 20.3, 0, false);
-    // のぼり（門の両脇、陣営色）
-    part(new THREE.BoxGeometry(0.7, 2.6, 0.06), faction, -2.8, 4.8, facing * 3.2, false);
-    part(new THREE.BoxGeometry(0.7, 2.6, 0.06), faction, 2.8, 4.8, facing * 3.2, false);
+    for (var tx2 = -1.575; tx2 <= 1.58; tx2 += 1.05) {
+      var rib2 = plainBox(0.12, 3.05, 0.09, plainMaterial(0x465364, 0.82, 0.08),
+        tx2, 16.78, facing * 1.28, false);
+      rib2.rotation.x = -facing * 0.93;
+    }
+    part(new THREE.CylinderGeometry(0.07, 0.09, 3.1, 7), ironMat, 0, 19.35, 0, false);
+    part(new THREE.SphereGeometry(0.22, 10, 8), goldMat, 0, 20.98, 0, false);
+    var flagPivot = new THREE.Group();
+    flagPivot.position.set(0, 20.55, 0);
+    var flag = new THREE.Mesh(texturedBox(2.05, 1.05, 0.07, color, 0.14), vertexMaterial(0.9));
+    flag.position.x = 1.08;
+    var flagEmblem = new THREE.Mesh(new THREE.CircleGeometry(0.34, 22), whiteMat);
+    flagEmblem.position.set(1.08, 0, 0.055);
+    var flagEmblemBack = flagEmblem.clone();
+    flagEmblemBack.position.z = -0.055;
+    flagEmblemBack.rotation.y = Math.PI;
+    flagPivot.add(flag); flagPivot.add(flagEmblem); flagPivot.add(flagEmblemBack);
+    g.add(flagPivot);
+    flags.push({ obj: flagPivot, phase: 0, amount: 0.24 });
+
+    // 損傷時に濃くなる焦げ跡（通常は透明）
+    addScorch(-2.8, 6.7, facing * 3.14, 3.2, 4.4, facing > 0 ? 0 : Math.PI);
+    addScorch(3.0, 5.6, facing * 3.14, 2.7, 3.6, facing > 0 ? 0 : Math.PI);
+    addScorch(0, 13.8, facing * 2.39, 4.6, 2.8, facing > 0 ? 0 : Math.PI);
+    addScorch(0, 1.15, facing * 5.08, 7.5, 1.8, facing > 0 ? 0 : Math.PI);
+
+    // 門前の灯り（実ライトは櫓ごとに1個だけ）
+    var gateLight = new THREE.PointLight(0xffa64d, 0.75, 19, 1.8);
+    gateLight.position.set(0, 6.2, facing * 5.2);
+    g.add(gateLight);
+
+    g.userData.flags = flags;
+    g.userData.flames = flames;
+    g.userData.scorchMats = scorchMats;
+    g.userData.facing = facing;
     g.position.z = z;
     scene.add(g);
     return g;
   }
   var ownBaseGroup = makeBase(38, 0x2f6fd6, -1);
   var enemyBaseGroup = makeBase(-38, 0xd63a3a, 1);
+
+  // 櫓の旗・松明・損傷表現（48回目）。耐久が減るほど焦げ跡が濃くなり、
+  // 残り約2/3で煙、約1/3で炎も上がる。爆発・崩落演出は従来どおり。
+  var baseDamageAcc = { own: 0, enemy: 0 };
+  function syncBaseVisuals(dt, now) {
+    [[ownBaseGroup, 'own', 38], [enemyBaseGroup, 'enemy', -38]].forEach(function (entry) {
+      var g = entry[0], side = entry[1], baseZ = entry[2];
+      (g.userData.flags || []).forEach(function (f) {
+        f.obj.rotation.y = Math.sin(now / 430 + f.phase) * f.amount;
+        f.obj.rotation.z = Math.sin(now / 610 + f.phase * 1.7) * f.amount * 0.28;
+      });
+      (g.userData.flames || []).forEach(function (f) {
+        var flicker = 0.88 + 0.2 * Math.sin(now / 95 + f.phase * 3.1) +
+          0.08 * Math.sin(now / 37 + f.phase);
+        f.obj.scale.set(2 - flicker, flicker, 2 - flicker);
+        f.core.scale.setScalar(0.9 + 0.18 * Math.sin(now / 80 + f.phase * 2.3));
+      });
+      var maxHp = state.baseMax && state.baseMax[side] ? state.baseMax[side] : 1;
+      var ratio = Math.max(0, Math.min(1, state.base[side] / maxHp));
+      var scorch = Math.max(0, Math.min(0.58, (0.78 - ratio) * 0.82));
+      (g.userData.scorchMats || []).forEach(function (mat) { mat.opacity = scorch; });
+      if (screen !== 'battle' || ratio >= 0.68) return;
+      var damage = 0.68 - ratio;
+      baseDamageAcc[side] += dt * (7 + damage * 42);
+      while (baseDamageAcc[side] >= 1) {
+        baseDamageAcc[side] -= 1;
+        var x = (Math.random() - 0.5) * 8.5;
+        var y = 6.5 + Math.random() * 8.5;
+        var z = baseZ + (Math.random() - 0.5) * 4.5;
+        emitParticle(smokePool, x, y, z,
+          (Math.random() - 0.5) * 0.7, 2.2 + Math.random() * 2.2,
+          (Math.random() - 0.5) * 0.7,
+          1.8 + Math.random() * 1.8, 1.15 + damage * 1.5, 2.5, 2);
+        if (ratio < 0.38 && Math.random() < 0.72) {
+          emitParticle(flamePool, x, y - 1.2, z,
+            (Math.random() - 0.5) * 0.8, 2.8 + Math.random() * 2.4,
+            (Math.random() - 0.5) * 0.8,
+            0.65 + Math.random() * 0.75, 0.85 + damage, 2.3, 0);
+        }
+      }
+    });
+  }
 
   // 雨（ステージ「雨」の見た目）
   var rainCount = 600, rainPos = new Float32Array(rainCount * 3);
@@ -202,6 +630,297 @@
   scene.add(tracer);
   var tracerUntil = 0;
 
+  // ---- ステージ装飾（47回目）：街／森。中央の進路（|x|<9）は空ける。
+  // 配置は game-logic.js の stageLayout と共通（49回目。見た目と
+  // 当たり判定がずれないようにするため。配置自体は47回目と同一）。
+  function buildCityDecor() {
+    var g = new THREE.Group();
+    var wallColors = [0x9aa3ad, 0xb8a88f, 0x7f8b99, 0xa89a8a, 0x8d99a6];
+    var roofMat = new THREE.MeshLambertMaterial({ color: 0x39424e });
+    var winMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
+    L.stageLayout('city').buildings.forEach(function (bd, i) {
+      var side = bd.side, x = bd.x, z = bd.z, w = bd.w, d = bd.d, h = bd.h;
+      var b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshLambertMaterial({ color: wallColors[i % wallColors.length] }));
+      b.position.set(x, h / 2, z);
+      g.add(b);
+      var roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.5, d + 0.4), roofMat);
+      roof.position.set(x, h + 0.25, z);
+      g.add(roof);
+      // 窓明かり（戦場側の面に数個）
+      bd.windows.forEach(function (wn) {
+        var win = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9), winMat);
+        win.position.set(x - side * (w / 2 + 0.03), wn.y, wn.z);
+        win.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        g.add(win);
+      });
+    });
+    // 道路っぽい中央の帯
+    var road = new THREE.Mesh(new THREE.PlaneGeometry(9, 84),
+      new THREE.MeshLambertMaterial({ color: 0x4b4f55 }));
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.02;
+    g.add(road);
+    return g;
+  }
+  function buildForestDecor() {
+    var g = new THREE.Group();
+    var trunkMat = new THREE.MeshLambertMaterial({ color: 0x5a3d24 });
+    var leafColors = [0x2e6b34, 0x3a7d3c, 0x275c2e, 0x478a42];
+    var layout = L.stageLayout('forest');
+    layout.trees.forEach(function (tr, i) {
+      var x = tr.x, z = tr.z, h = tr.h;
+      var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, h, 7), trunkMat);
+      trunk.position.set(x, h / 2, z);
+      g.add(trunk);
+      var leafMat = new THREE.MeshLambertMaterial({ color: leafColors[i % leafColors.length] });
+      for (var j = 0; j < 3; j++) {
+        var r = 2.1 - j * 0.5, ch = 3.2 - j * 0.5;
+        var cone = new THREE.Mesh(new THREE.ConeGeometry(r, ch, 8), leafMat);
+        cone.position.set(x, h + 1.1 + j * 1.25, z);
+        g.add(cone);
+      }
+    });
+    // 岩も少し置く
+    var rockMat = new THREE.MeshLambertMaterial({ color: 0x7d7d78 });
+    layout.rocks.forEach(function (rk) {
+      var rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rk.r), rockMat);
+      rock.position.set(rk.x, 0.45, rk.z);
+      rock.rotation.set(rk.rot[0], rk.rot[1], rk.rot[2]);
+      g.add(rock);
+    });
+    return g;
+  }
+  var cityDecor = buildCityDecor();
+  var forestDecor = buildForestDecor();
+  scene.add(cityDecor);
+  scene.add(forestDecor);
+  function applyStage(stage) {
+    selectedStage = stage === 'forest' ? 'forest' : 'city';
+    cityDecor.visible = selectedStage === 'city';
+    forestDecor.visible = selectedStage === 'forest';
+    rain.visible = false; // 47回目：雨ステージは廃止（街／森）
+    if (selectedStage === 'forest') {
+      scene.background.setHex(0x9fc3d9);
+      scene.fog.color.setHex(0x9fc3d9);
+      ground.material.color.setHex(0x4d7a3d);
+    } else {
+      scene.background.setHex(0x8fa3b8);
+      scene.fog.color.setHex(0x8fa3b8);
+      ground.material.color.setHex(0x66705f);
+    }
+  }
+  applyStage(selectedStage);
+
+  // ---- 櫓防衛システムの見た目（48回目） ----
+  // 石の土台＋装甲砲塔＋連装砲身。砲塔は狙う敵へ滑らかに旋回し、
+  // 発射時にマズルフラッシュと反動が出る。射程・攻撃力・配置は不変。
+  var turretMeshes = {}; // id -> Group（userData.head / pitch / barrels / flash / hpBar）
+  function makeTurretGroup(t) {
+    var g = new THREE.Group();
+    var factionHex = t.side === 'own' ? 0x2f6fd6 : 0xd63a3a;
+    var factionMat = plainMaterial(factionHex, 0.62, 0.22);
+    var factionDarkMat = plainMaterial(
+      new THREE.Color(factionHex).multiplyScalar(0.55).getHex(), 0.7, 0.2);
+    var stoneMat = vertexMaterial(0.98);
+    var armorMat = plainMaterial(0x46505c, 0.46, 0.58);
+    var darkMat = plainMaterial(0x22272f, 0.42, 0.68);
+    var brassMat = plainMaterial(0xb08a3e, 0.4, 0.62);
+    function add(parent, geo, mat, x, y, z) {
+      var m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.userData.turretId = t.id;
+      parent.add(m);
+      return m;
+    }
+    function addBox(parent, w, h, d, hex, amount, x, y, z, mat) {
+      return add(parent, texturedBox(w, h, d, hex, amount), mat || vertexMaterial(0.9), x, y, z);
+    }
+
+    // 石の八角土台（2段＋金属の締め輪＋鋲）
+    add(g, texturedCylinder(1.28, 1.58, 0.72, 8, 0x7d7d84, 0.42), stoneMat, 0, 0.36, 0);
+    add(g, texturedCylinder(1.02, 1.28, 0.82, 8, 0x8a8a91, 0.42), stoneMat, 0, 1.08, 0);
+    add(g, new THREE.CylinderGeometry(1.12, 1.12, 0.2, 8), darkMat, 0, 1.52, 0);
+    add(g, new THREE.CylinderGeometry(1.16, 1.16, 0.13, 8), factionMat, 0, 0.78, 0);
+    for (var i = 0; i < 8; i++) {
+      var a = i * Math.PI / 4 + Math.PI / 8;
+      add(g, new THREE.SphereGeometry(0.085, 7, 5), brassMat,
+        Math.sin(a) * 1.18, 1.52, Math.cos(a) * 1.18);
+      // 土台の石目地
+      var seam = addBox(g, 0.07, 0.62, 0.07, 0x3c3f46, 0.2,
+        Math.sin(a) * 1.34, 0.38, Math.cos(a) * 1.34, darkMat);
+      seam.rotation.y = a;
+    }
+    // 土台前面の陣営ライト
+    var frontDir = t.side === 'own' ? -1 : 1;
+    addBox(g, 0.72, 0.16, 0.1, factionHex, 0.08, 0, 1.18, frontDir * 1.08,
+      glowMaterial(factionHex));
+
+    // 回転する砲塔部
+    var head = new THREE.Group();
+    head.position.y = 1.62;
+    g.add(head);
+    add(head, new THREE.CylinderGeometry(0.88, 1.02, 0.42, 10), armorMat, 0, 0.12, 0);
+    addBox(head, 1.55, 0.82, 1.72, 0x525d69, 0.24, 0, 0.62, 0.08, armorMat);
+    var dome = add(head, new THREE.SphereGeometry(0.82, 14, 10), factionMat, 0, 0.98, 0.12);
+    dome.scale.set(1, 0.62, 1.08);
+    addBox(head, 1.18, 0.18, 1.25, factionHex, 0.14, 0, 1.08, 0.05, factionMat);
+    // 斜めの前面装甲と側面装甲
+    var glacis = addBox(head, 1.42, 0.78, 0.22, 0x5d6875, 0.22, 0, 0.58, -0.88, armorMat);
+    glacis.rotation.x = -0.38;
+    [-1, 1].forEach(function (side) {
+      var cheek = addBox(head, 0.24, 0.72, 1.28, 0x424b57, 0.24,
+        side * 0.86, 0.58, -0.12, armorMat);
+      cheek.rotation.z = side * 0.1;
+      // 側面の弾薬箱と取っ手
+      addBox(head, 0.34, 0.58, 0.92, 0x39424d, 0.24, side * 1.02, 0.42, 0.48, darkMat);
+      addBox(head, 0.38, 0.1, 0.96, factionHex, 0.12, side * 1.02, 0.74, 0.48, factionMat);
+      add(head, new THREE.TorusGeometry(0.17, 0.035, 6, 14), brassMat,
+        side * 1.22, 0.48, 0.48).rotation.y = Math.PI / 2;
+    });
+    // 後部カウンターウェイトと排熱口
+    addBox(head, 1.24, 0.72, 0.42, 0x333b45, 0.24, 0, 0.58, 0.98, darkMat);
+    [-0.36, 0, 0.36].forEach(function (x) {
+      addBox(head, 0.2, 0.42, 0.06, 0x11151b, 0.1, x, 0.62, 1.21, darkMat);
+    });
+    // センサーアイとアンテナ
+    var eye = add(head, new THREE.SphereGeometry(0.19, 10, 8),
+      glowMaterial(t.side === 'own' ? 0x7fd0ff : 0xffd23e), 0, 0.92, -0.78);
+    eye.scale.set(1.25, 0.72, 0.55);
+    add(head, new THREE.CylinderGeometry(0.025, 0.035, 1.25, 6), darkMat, 0.58, 1.72, 0.48);
+    var antennaTip = add(head, new THREE.SphereGeometry(0.09, 8, 6),
+      glowMaterial(factionHex), 0.58, 2.38, 0.48);
+
+    // 俯仰する連装砲（反動で後ろへ下がる）
+    var pitch = new THREE.Group();
+    pitch.position.set(0, 0.66, -0.72);
+    head.add(pitch);
+    var barrels = new THREE.Group();
+    pitch.add(barrels);
+    addBox(barrels, 1.08, 0.62, 0.52, 0x2e353f, 0.2, 0, 0, -0.12, darkMat);
+    [-0.31, 0.31].forEach(function (x) {
+      var barrel = add(barrels, new THREE.CylinderGeometry(0.105, 0.14, 2.15, 10),
+        darkMat, x, 0.08, -1.18);
+      barrel.rotation.x = Math.PI / 2;
+      var brake = add(barrels, new THREE.CylinderGeometry(0.19, 0.19, 0.42, 10),
+        armorMat, x, 0.08, -2.05);
+      brake.rotation.x = Math.PI / 2;
+      var muzzleHole = add(barrels, new THREE.CircleGeometry(0.105, 12),
+        glowMaterial(0x05070a), x, 0.08, -2.27);
+      muzzleHole.rotation.y = Math.PI;
+      [-1.55, -1.82].forEach(function (zz) {
+        var collar = add(barrels, new THREE.CylinderGeometry(0.16, 0.16, 0.14, 10),
+          brassMat, x, 0.08, zz);
+        collar.rotation.x = Math.PI / 2;
+      });
+    });
+    // マズルフラッシュ（発射時だけ光る）
+    var flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffc44d, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    var flash = new THREE.Group();
+    flash.position.set(0, 0.08, -2.42);
+    [-0.31, 0.31].forEach(function (x) {
+      var cone = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.05, 9), flashMat);
+      cone.position.x = x;
+      cone.rotation.x = -Math.PI / 2;
+      flash.add(cone);
+      var core = new THREE.Mesh(new THREE.SphereGeometry(0.24, 9, 7), flashMat);
+      core.position.x = x;
+      flash.add(core);
+    });
+    flash.visible = false;
+    barrels.add(flash);
+
+    // HPバー（カメラへ向ける）
+    var hpBg = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.18),
+      new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.65, depthTest: false }));
+    hpBg.position.y = 3.55;
+    hpBg.renderOrder = 20;
+    var hpFg = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 0.12),
+      new THREE.MeshBasicMaterial({ color: t.side === 'own' ? 0x4da3ff : 0xff5a5a, depthTest: false }));
+    hpFg.position.set(0, 3.55, 0.01);
+    hpFg.renderOrder = 21;
+    g.add(hpBg);
+    g.add(hpFg);
+    g.position.set(t.x, 0, t.z);
+    g.userData.head = head;
+    g.userData.pitch = pitch;
+    g.userData.barrels = barrels;
+    g.userData.flash = flash;
+    g.userData.flashMat = flashMat;
+    g.userData.antennaTip = antennaTip;
+    g.userData.hpBg = hpBg;
+    g.userData.hpFg = hpFg;
+    g.userData.yaw = t.side === 'own' ? 0 : Math.PI;
+    g.userData.pitchAngle = 0;
+    g.userData.recoil = 0;
+    head.rotation.y = g.userData.yaw;
+    g.traverse(function (o) { if (o.isMesh && !o.userData.turretId) o.userData.turretId = t.id; });
+    return g;
+  }
+  function shortestAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+  function syncTurrets(dt) {
+    dt = dt == null ? 1 / 60 : dt;
+    var alive = {};
+    (state.turrets || []).forEach(function (t) {
+      if (!t.alive) return;
+      alive[t.id] = true;
+      var g = turretMeshes[t.id];
+      if (!g) {
+        g = makeTurretGroup(t);
+        scene.add(g);
+        turretMeshes[t.id] = g;
+      }
+      g.position.set(t.x, 0, t.z);
+      var dx = t.targetX - t.x, dz = t.targetZ - t.z;
+      var dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist > 0.05) {
+        // 砲身はヘッドの-Z方向。狙う相手へ上限速度で滑らかに旋回する。
+        var desiredYaw = Math.atan2(-dx, -dz);
+        var dy = shortestAngle(desiredYaw - g.userData.yaw);
+        var maxTurn = 2.8 * dt;
+        g.userData.yaw += Math.max(-maxTurn, Math.min(maxTurn, dy));
+        var desiredPitch = -Math.max(0.02, Math.min(0.3, Math.atan2(1.05, Math.max(2, dist))));
+        g.userData.pitchAngle += (desiredPitch - g.userData.pitchAngle) *
+          Math.min(1, dt * 7);
+      }
+      g.userData.head.rotation.y = g.userData.yaw;
+      g.userData.pitch.rotation.x = g.userData.pitchAngle;
+      // 反動とマズルフラッシュの減衰
+      g.userData.recoil = Math.max(0, g.userData.recoil - dt * 7.5);
+      var recoil = g.userData.recoil;
+      g.userData.barrels.position.z = recoil * recoil * 0.24;
+      g.userData.flash.visible = recoil > 0.08;
+      g.userData.flashMat.opacity = Math.min(0.95, recoil * 1.15);
+      var flashScale = 0.75 + recoil * 0.65;
+      g.userData.flash.scale.set(flashScale, flashScale, flashScale);
+      var pulse = 0.85 + 0.3 * Math.sin(performance.now() / 260 + t.x);
+      g.userData.antennaTip.scale.setScalar(pulse);
+      var ratio = Math.max(0, t.hp / t.maxHp);
+      g.userData.hpFg.scale.x = Math.max(0.001, ratio);
+      g.userData.hpFg.position.x = -0.81 * (1 - ratio);
+      var hpYaw = Math.atan2(camera.position.x - t.x, camera.position.z - t.z);
+      g.userData.hpBg.rotation.y = hpYaw;
+      g.userData.hpFg.rotation.y = hpYaw;
+    });
+    Object.keys(turretMeshes).forEach(function (id) {
+      if (!alive[id]) {
+        scene.remove(turretMeshes[id]);
+        delete turretMeshes[id];
+      }
+    });
+  }
+  function clearTurrets() {
+    Object.keys(turretMeshes).forEach(function (id) { scene.remove(turretMeshes[id]); });
+    turretMeshes = {};
+  }
+
   // ---- カーソル表示・ポインタロック ----
   // ゲーム開始後はマウスカーソルを消す。ESCでカーソルを戻す。
   // ロックが取れる環境：ポインタロックでカーソルを消す（ロック中のESCは
@@ -213,7 +932,7 @@
   var lockRequestedAt = 0;     // 最後にロックを要求した時刻
   var cursorShown = false;     // ESCでカーソルを戻した状態
   function isPlaying() {
-    return document.getElementById('start').classList.contains('hidden') && !state.over;
+    return screen === 'battle' && !state.over;
   }
   function refreshCursor() {
     var locked = document.pointerLockElement === canvas;
@@ -248,6 +967,140 @@
       if (p && p.catch) p.catch(function () { lockFailed = true; refreshCursor(); });
     } catch (e) { lockFailed = true; refreshCursor(); }
   }
+  // ---- モンスターの色付け（43回目） ----
+  // 「ゴーレムとワイバーンがテクスチャなしの単色に見える」という指摘で、
+  // テクスチャは使わず頂点カラーで色を付けた。色味は大輝の参考画像に
+  // 合わせた：ゴーレムは温かい石色（面ごとのまだら＋苔＋銅色の帯）、
+  // ワイバーンはミントグリーンの体にクリーム色の腹・喉、クリムゾンの
+  // 翼膜、紺色の角・爪先と光る赤い目。自軍・敵軍の区別は足元のリング
+  // （青／赤）が担っているので、体の色は両軍共通でよい。
+  // 頂点カラーはリニア値として扱われるため、sRGBで決めた色を変換して入れる。
+  function srgbLin(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function hash3(x, y, z) {
+    var h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+    return h - Math.floor(h);
+  }
+  // 3Dバリューノイズ（0..1）。位置だけで決まるので毎回同じ模様になる。
+  function noise3(x, y, z) {
+    var xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    var xf = x - xi, yf = y - yi, zf = z - zi;
+    var u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+    function L(a, b, t) { return a + (b - a) * t; }
+    return L(
+      L(L(hash3(xi, yi, zi), hash3(xi + 1, yi, zi), u),
+        L(hash3(xi, yi + 1, zi), hash3(xi + 1, yi + 1, zi), u), v),
+      L(L(hash3(xi, yi, zi + 1), hash3(xi + 1, yi, zi + 1), u),
+        L(hash3(xi, yi + 1, zi + 1), hash3(xi + 1, yi + 1, zi + 1), u), v), w);
+  }
+  // 岩の色。面（または頂点）の位置と法線から決める。out にリニアRGBを入れる。
+  function rockColor(cx, cy, cz, nx, ny, nz, out) {
+    var n1 = noise3(cx * 2.2, cy * 2.2, cz * 2.2);         // 大きなまだら
+    var n2 = noise3(cx * 7.0 + 13.7, cy * 7.0, cz * 7.0);  // 細かい粒
+    var lum = 0.78 + 0.42 * n1 + 0.18 * (n2 - 0.5);
+    lum *= 0.78 + 0.30 * clamp01(cy / 2.6);                 // 下ほど暗く（土汚れ）
+    lum *= 1 + 0.15 * ny;                                   // 上向き面は明るく、下向きは暗く
+    var warm = noise3(cx * 1.6 + 40.2, cy * 1.6, cz * 1.6) - 0.5; // 茶色寄り／灰色寄りの揺れ
+    var r = 0.540 * lum * (1 + 0.18 * warm);
+    var g = 0.490 * lum;
+    var b = 0.410 * lum * (1 - 0.16 * warm);
+    // 上向き面に苔のまだら（頭・肩・背中・腕の上など）。
+    // 44回目：「苔の感じがちょっと足りない」という指摘で、まだらの
+    // 範囲を広げて緑も少し鮮やかにした（面割合は約0.9%→数%程度）。
+    var moss = clamp01((ny - 0.02) / 0.85)
+      * clamp01((noise3(cx * 2.6 + 71.3, cy * 2.6, cz * 2.6) - 0.36) / 0.42)
+      * clamp01((cy - 0.30) / 0.8) * 0.92;
+    if (moss > 0) {
+      r += (0.30 - r) * moss; g += (0.56 - g) * moss; b += (0.20 - b) * moss;
+    }
+    // 錆びた銅の帯（手首・足首・腰）。形状はないので色の帯で入れる。
+    var ax = Math.abs(cx);
+    function band(y0, y1) {
+      return clamp01((cy - y0) / 0.045) * clamp01((y1 - cy) / 0.045);
+    }
+    var copper = Math.max(
+      band(0.84, 1.04) * clamp01((ax - 0.50) / 0.10),                    // 手首
+      band(0.12, 0.32) * clamp01((ax - 0.10) / 0.08) * clamp01((0.48 - ax) / 0.08), // 足首
+      band(1.13, 1.29) * clamp01((0.46 - ax) / 0.10));                  // 腰
+    if (copper > 0) {
+      var cl = (0.80 + 0.35 * n2) * (0.85 + 0.15 * ny);
+      var cw2 = copper * 0.85;
+      r += (0.50 * cl - r) * cw2; g += (0.31 * cl - g) * cw2; b += (0.17 * cl - b) * cw2;
+    }
+    out[0] = srgbLin(clamp01(r)); out[1] = srgbLin(clamp01(g)); out[2] = srgbLin(clamp01(b));
+  }
+  var _rockMat = null;
+  function rockMaterial() {
+    if (!_rockMat) _rockMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, flatShading: true, roughness: 0.96, metalness: 0 });
+    return _rockMat;
+  }
+  // ワイバーンのパレット（sRGB）。部位ごとの色はここだけ差し替えれば変わる。
+  // 参考画像どおり：ミントグリーンの体、クリーム色の腹・喉、クリムゾンの
+  // 翼膜、濃い紺の角・爪先・尻尾の先。
+  var WYVERN_PALETTE = {
+    bodySide: [0.50, 0.76, 0.70],   // 体の側面（明るいミント）
+    bodyBack: [0.36, 0.66, 0.62],   // 背中側（少し深い青緑）
+    belly: [0.95, 0.96, 0.84],      // 腹・喉（クリーム色）
+    membraneRoot: [0.40, 0.055, 0.095], // 翼膜の根元（深い赤）
+    membraneTip: [0.64, 0.095, 0.145],  // 翼膜の外側（クリムゾン）
+    hornClaw: [0.17, 0.16, 0.42]    // 角・爪先・尻尾の先（濃い紺）
+  };
+  // ワイバーンの体。位置・法線はバインドポーズ（頭が-z、尻尾が+z、背中が+y）。
+  function wyvernBodyColor(x, y, z, nx, ny, nz, clawW, out) {
+    var P = WYVERN_PALETTE;
+    var n = noise3(x * 5.0, y * 5.0, z * 5.0);
+    var lum = 0.84 + 0.30 * n;
+    var back = clamp01(ny);
+    var r = (P.bodySide[0] + (P.bodyBack[0] - P.bodySide[0]) * back) * lum;
+    var g = (P.bodySide[1] + (P.bodyBack[1] - P.bodySide[1]) * back) * lum;
+    var b = (P.bodySide[2] + (P.bodyBack[2] - P.bodySide[2]) * back) * lum;
+    var belly = clamp01((-ny - 0.05) / 0.45)          // 下向きの面
+      * clamp01((0.24 - Math.abs(x)) / 0.16)          // 体の中心寄りだけ
+      * clamp01((z + 0.62) / 0.25)                    // 喉から
+      * clamp01((0.95 - z) / 0.45);                   // 尻尾の付け根まで
+    if (belly > 0) {
+      var bl = 0.94 + 0.10 * n;
+      r += (P.belly[0] * bl - r) * belly;
+      g += (P.belly[1] * bl - g) * belly;
+      b += (P.belly[2] * bl - b) * belly;
+    }
+    // 角（頭の上）と尻尾の先は濃い紺
+    var horn = clamp01((y - 0.52) / 0.08) * clamp01((-0.16 - z) / 0.12)
+      * clamp01((0.13 - Math.abs(x)) / 0.06);
+    var tailTip = clamp01((z - 1.18) / 0.30);
+    var indigo = Math.max(horn, tailTip * 0.9);
+    if (clawW > 0) indigo = Math.max(indigo, clamp01(clawW) * 0.9);
+    if (indigo > 0) {
+      var il = 0.85 + 0.3 * n;
+      r += (P.hornClaw[0] * il - r) * indigo;
+      g += (P.hornClaw[1] * il - g) * indigo;
+      b += (P.hornClaw[2] * il - b) * indigo;
+    }
+    out[0] = srgbLin(clamp01(r)); out[1] = srgbLin(clamp01(g)); out[2] = srgbLin(clamp01(b));
+  }
+  // ワイバーンの翼膜：根元は深く、外側ほど鮮やかに。後縁は少し暗く。
+  function wyvernMembraneColor(x, y, z, out) {
+    var P = WYVERN_PALETTE;
+    var k = clamp01((Math.abs(x) - 0.18) / 1.05);
+    var lum = 0.85 + 0.35 * noise3(x * 4.0 + 31.7, y * 4.0, z * 4.0);
+    var r = (P.membraneRoot[0] + (P.membraneTip[0] - P.membraneRoot[0]) * k) * lum;
+    var g = (P.membraneRoot[1] + (P.membraneTip[1] - P.membraneRoot[1]) * k) * lum;
+    var b = (P.membraneRoot[2] + (P.membraneTip[2] - P.membraneRoot[2]) * k) * lum;
+    var trail = 1 - 0.22 * clamp01((z - 0.02) / 0.25);
+    out[0] = srgbLin(clamp01(r * trail));
+    out[1] = srgbLin(clamp01(g * trail));
+    out[2] = srgbLin(clamp01(b * trail));
+  }
+  var _wyvMats = null;
+  function wyvernMaterials() {
+    if (!_wyvMats) _wyvMats = {
+      body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.08 }),
+      membrane: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0, side: THREE.DoubleSide }),
+      eyes: new THREE.MeshStandardMaterial({ color: 0x200303, emissive: 0xff2a18, emissiveIntensity: 1.5, roughness: 0.35 })
+    };
+    return _wyvMats;
+  }
   // ---- モンスターの見た目（仮の形） ----
   var monsterMeshes = {}; // id -> Group
   var KINDS = {
@@ -262,11 +1115,11 @@
     golem: function () {
       var g = new THREE.Group();
       var b = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.2, 1.8),
-        new THREE.MeshLambertMaterial({ color: 0x8a8a92 }));
+        new THREE.MeshLambertMaterial({ color: 0x6b675e }));
       b.position.y = 1.1;
       g.add(b);
       var h = new THREE.Mesh(new THREE.BoxGeometry(1, 0.9, 1),
-        new THREE.MeshLambertMaterial({ color: 0x6a6a72 }));
+        new THREE.MeshLambertMaterial({ color: 0x57544c }));
       h.position.y = 2.6;
       g.add(h);
       return g;
@@ -274,13 +1127,13 @@
     wyvern: function () {
       var g = new THREE.Group();
       var b = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.6, 8),
-        new THREE.MeshLambertMaterial({ color: 0xe88030 }));
+        new THREE.MeshLambertMaterial({ color: 0x7fc4b4 }));
       b.rotation.x = Math.PI / 2;
       b.position.y = 2.2;
       g.add(b);
       [-1, 1].forEach(function (s) {
         var w = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 1.1),
-          new THREE.MeshLambertMaterial({ color: 0xc96a20 }));
+          new THREE.MeshLambertMaterial({ color: 0x9e1b2c }));
         w.position.set(s * 1.4, 2.4, 0);
         g.add(w);
       });
@@ -311,7 +1164,7 @@
     for (var i = 0; i < acc.count; i++) for (var c = 0; c < ncomp; c++) out[i * ncomp + c] = read(off + i * step + c * bpe);
     return out;
   }
-  function parseGLB(buf) {
+  function parseGLB(buf, kind) {
     var dv = new DataView(buf);
     if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('bad glb');
     var total = dv.getUint32(8, true), off = 12, json = null, bin = null;
@@ -339,6 +1192,20 @@
     (json.skins || []).forEach(function (sk) { (sk.joints || []).forEach(function (j) { jointSet[j] = true; }); });
     var nodeObjects = []; // node index -> Object3D/Bone
     var skinnedMeshes = []; // {mesh, skin}
+    // ワイバーンの色付け用：スキンのジョイントを翼／爪先／その他に分類する
+    // （43回目。翼膜のプリミティブ判定と爪先の赤みに使う）
+    var skinJointClass = {}; // skin index -> [0=その他, 1=翼, 2=爪先]
+    function jointClasses(skinIdx) {
+      if (skinJointClass[skinIdx]) return skinJointClass[skinIdx];
+      var cls = (json.skins[skinIdx].joints || []).map(function (j) {
+        var nm = json.nodes[j].name || '';
+        if (/^w\d|^w_C/.test(nm)) return 1;
+        if (/^(front|back)_[SMZD]_3/.test(nm)) return 2;
+        return 0;
+      });
+      skinJointClass[skinIdx] = cls;
+      return cls;
+    }
     function buildNode(idx) {
       var nd = json.nodes[idx], obj = jointSet[idx] ? new THREE.Bone() : new THREE.Object3D();
       obj.name = nd.name || '';
@@ -368,6 +1235,45 @@
               if (s > 0) { w[vi] /= s; w[vi + 1] /= s; w[vi + 2] /= s; w[vi + 3] /= s; }
             }
             geo.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
+            if (kind === 'wyvern') {
+              // 参考画像の色付け（43回目）。プリミティブの見分け：
+              // 目はマテリアル名、翼膜は翼ボーンのウェイト平均、それ以外は体。
+              var cls = jointClasses(nd.skin);
+              var jArr = geo.attributes.skinIndex.array;
+              var wingSum = 0;
+              for (var vj = 0; vj < w.length; vj += 4) {
+                for (var kj = 0; kj < 4; kj++) {
+                  if (cls[jArr[vj + kj]] === 1) wingSum += w[vj + kj];
+                }
+              }
+              var matName = (pr.material != null && json.materials && json.materials[pr.material])
+                ? (json.materials[pr.material].name || '') : '';
+              var wm = wyvernMaterials();
+              if (/eye/i.test(matName)) {
+                mat = wm.eyes; // 光る赤い目
+              } else {
+                var isMembrane = wingSum / (w.length / 4) > 0.5;
+                var pa = geo.attributes.position.array;
+                var na = geo.attributes.normal ? geo.attributes.normal.array : null;
+                var colArr = new Float32Array(pa.length);
+                var cc = [0, 0, 0];
+                for (var vc = 0; vc < pa.length; vc += 3) {
+                  if (isMembrane) {
+                    wyvernMembraneColor(pa[vc], pa[vc + 1], pa[vc + 2], cc);
+                  } else {
+                    var clawW = 0, base = (vc / 3) * 4;
+                    for (var kc = 0; kc < 4; kc++) {
+                      if (cls[jArr[base + kc]] === 2) clawW += w[base + kc];
+                    }
+                    wyvernBodyColor(pa[vc], pa[vc + 1], pa[vc + 2],
+                      na ? na[vc] : 0, na ? na[vc + 1] : 1, na ? na[vc + 2] : 0, clawW, cc);
+                  }
+                  colArr[vc] = cc[0]; colArr[vc + 1] = cc[1]; colArr[vc + 2] = cc[2];
+                }
+                geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+                mat = isMembrane ? wm.membrane : wm.body;
+              }
+            }
             mesh = new THREE.SkinnedMesh(geo, mat);
             skinnedMeshes.push({ mesh: mesh, skin: nd.skin });
           } else {
@@ -454,7 +1360,7 @@
           glbRaw.wyvern = buf;
           glbTemplates.wyvern = { skinned: true };
         } else {
-          glbTemplates[kind] = parseGLB(buf);
+          glbTemplates[kind] = parseGLB(buf, kind);
         }
         done();
       }
@@ -482,6 +1388,7 @@
       var old = monsterMeshes[id];
       var ng = makeMonsterGroup(m);
       ng.position.copy(old.position);
+      ng.rotation.y = old.rotation.y; // 向きも引き継ぐ（46回目）
       scene.remove(old);
       scene.add(ng);
       monsterMeshes[id] = ng;
@@ -497,7 +1404,7 @@
     if (m.kind === 'wyvern' && tpl) {
       // スキンメッシュ：インスタンスごとにパースし直し、Flyをループ再生する
       var parsed = null;
-      try { parsed = parseGLB(glbRaw.wyvern); } catch (e) { parsed = null; }
+      try { parsed = parseGLB(glbRaw.wyvern, 'wyvern'); } catch (e) { parsed = null; }
       if (parsed) {
         model = parsed.root;
         var clip = null, ci;
@@ -752,10 +1659,10 @@
     }
     if (light) light.userData.busy = true;
     breaths.push({
-      m: m, a: a, foe: d.foe || null,
-      tx: d.foe ? d.foe.x : 0,
-      ty: d.foe ? (d.foe.kind === 'wyvern' ? 2.2 : 1.3) : 2,
-      tz: d.foe ? d.foe.z : (m.side === 'own' ? -38 : 38),
+      m: m, a: a, foe: d.foe || null, player: !!d.player,
+      tx: d.player ? state.player.x : (d.foe ? d.foe.x : 0),
+      ty: d.player ? 1.7 : (d.foe ? (d.foe.kind === 'wyvern' ? 2.2 : 1.3) : 2),
+      tz: d.player ? state.player.z : (d.foe ? d.foe.z : (m.side === 'own' ? -38 : 38)),
       t: 0, dur: 0.5, acc: 0, accE: 0, accS: 0,
       light: light, seed: Math.random() * 100, burst: true
     });
@@ -810,7 +1717,9 @@
         var fwd = 4.0 + 0.35 * combat + lunge;
         _mouth.set(m.x + fx * fwd, 3.3 - 1.65 * combat, m.z + fz * fwd);
       }
-      if (b.foe && state.monsters.indexOf(b.foe) >= 0) {
+      if (b.player && state.player.alive) {
+        b.tx = state.player.x; b.tz = state.player.z; b.ty = 1.7;
+      } else if (b.foe && state.monsters.indexOf(b.foe) >= 0) {
         b.tx = b.foe.x; b.tz = b.foe.z;
         b.ty = b.foe.kind === 'wyvern' ? 2.2 : 1.3;
       }
@@ -818,9 +1727,9 @@
       if (_dir.lengthSq() < 0.04) _dir.set(fx, -0.25, fz); // 口元と相手が重なった場合
       _dir.normalize();
       // 炎の向きは体の正面（a.face、戦闘時は前傾で斜め下を向く）から
-      // 30°以内に収める（38回目）。口元は相手を通り越して前に出る
-      // （口元は体の中心から前約4.3m、相手は攻撃範囲3.0以内）ため、
-      // 口元→相手の向きはほぼ真後ろになる。37回目の120°制限では
+      // 30°以内に収める（38回目）。44回目で射程7.5＋後退で間合いを
+      // 取るようになり、相手は口元の前方にいるのが通常になったが、
+      // 近づかれた瞬間などに備えて制限はそのまま残す。37回目の120°制限では
       // 速度の半分が後ろ向き成分になり、炎の重心が口元より後ろへ
       // 集まって「体の中心に引き寄せられている」ように見えた。
       // 30°以内なら炎は頭の向いている方向へまっすぐ伸び、相手の
@@ -1219,6 +2128,18 @@
   // 鋭くし、重心の左右移動と胴のロールを大きくし、歩行位相に緩急
   // （体重が乗り移る間はゆっくり、振り出しは速く）を付け、腕の振れに
   // 慣性の遅れを付けた。平均の歩幅・歩調は変えていない。
+  // 42回目：「歩いているモーションがまだ全然重みを感じがない。1歩1歩に
+  // 重みがある感じで」という指摘で歩行を作り直した。実測すると41回目は
+  // 接地中の足が地面に対して平均1.49m/sも滑っていて（体の速度とほぼ同じ）、
+  // 足が地面に「着いて」いなかったのが重みを感じない主因だった。そこで
+  // 脚の角度を正弦波で振る方式をやめ、足の軌道（接地中は地面に固定して
+  // 体の前進と釣り合う速さで後ろへ送り、振り出しは持ち上げて前へ出し、
+  // 着地直前に少し引き戻してドスンと着く）を決めて、太もも・膝の角度を
+  // 2リンクIKで解く方式にした。あわせて歩幅を1.07m→1.14m（歩調1.40→
+  // 1.32歩/秒）にし、着地の沈み込みを0.070m→0.12mにして着地直後に鋭く
+  // 沈んでゆっくり戻る形にし、重心の左右移動・胴ロール・肩のひねり・
+  // 前傾の揺れと腕の振れ（振幅と遅れ）を大きくし、踏み込みの土煙も
+  // 大きくした。攻撃モーションは41回目のまま変えていない。
   // 攻撃：右腕を体をひねって大きく振り上げ（溜めはゆっくり）、斜め前へ
   // たたきつける（振り下ろしは速く）。溜めは cool の残り時間から逆算して
   // ダメージ発生の瞬間に振り下ろし切るように合わせる（攻撃間隔は1秒）。
@@ -1253,31 +2174,39 @@
     var idx = srcMesh.geometry.index ? srcMesh.geometry.index.array : null;
     var buckets = {};
     Object.keys(GOLEM_PIVOTS).forEach(function (name) {
-      buckets[name] = { pos: [], nor: [], idx: [], remap: {} };
+      buckets[name] = { pos: [], nor: [], col: [] };
     });
+    // 43回目：岩の色を面ごとに付けるため、頂点を共有しない形（非インデックス）
+    // にして面の重心・法線から色を決める。フラットシェーディングと合わせて
+    // 岩の面のゴツゴツ感を出す。
     var triCount = idx ? idx.length / 3 : pos.length / 9;
+    var fc = [0, 0, 0];
     for (var t = 0; t < triCount; t++) {
       var vi = [0, 1, 2].map(function (j) { return idx ? idx[t * 3 + j] : t * 3 + j; });
-      var cx = 0, cy = 0;
-      vi.forEach(function (v) { cx += pos[v * 3]; cy += pos[v * 3 + 1]; });
-      var name = golemPartOf(cx / 3, cy / 3);
+      var cx = 0, cy = 0, cz = 0;
+      vi.forEach(function (v) { cx += pos[v * 3]; cy += pos[v * 3 + 1]; cz += pos[v * 3 + 2]; });
+      cx /= 3; cy /= 3; cz /= 3;
+      var name = golemPartOf(cx, cy);
       var b = buckets[name], piv = GOLEM_PIVOTS[name];
+      var ax = pos[vi[0] * 3], ay = pos[vi[0] * 3 + 1], az = pos[vi[0] * 3 + 2];
+      var e1x = pos[vi[1] * 3] - ax, e1y = pos[vi[1] * 3 + 1] - ay, e1z = pos[vi[1] * 3 + 2] - az;
+      var e2x = pos[vi[2] * 3] - ax, e2y = pos[vi[2] * 3 + 1] - ay, e2z = pos[vi[2] * 3 + 2] - az;
+      var fnx = e1y * e2z - e1z * e2y, fny = e1z * e2x - e1x * e2z, fnz = e1x * e2y - e1y * e2x;
+      var fl = Math.sqrt(fnx * fnx + fny * fny + fnz * fnz) || 1;
+      rockColor(cx, cy, cz, fnx / fl, fny / fl, fnz / fl, fc);
       vi.forEach(function (v) {
-        if (b.remap[v] == null) {
-          b.remap[v] = b.pos.length / 3;
-          b.pos.push(pos[v * 3] - piv[0], pos[v * 3 + 1] - piv[1], pos[v * 3 + 2] - piv[2]);
-          if (nor) b.nor.push(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]);
-        }
-        b.idx.push(b.remap[v]);
+        b.pos.push(pos[v * 3] - piv[0], pos[v * 3 + 1] - piv[1], pos[v * 3 + 2] - piv[2]);
+        if (nor) b.nor.push(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]);
+        b.col.push(fc[0], fc[1], fc[2]);
       });
     }
-    var parts = { material: srcMesh.material, geo: {} };
+    var parts = { material: rockMaterial(), geo: {} };
     Object.keys(buckets).forEach(function (name) {
       var b = buckets[name];
       var geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.pos), 3));
       if (nor) geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b.nor), 3));
-      geo.setIndex(b.idx);
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(b.col), 3));
       parts.geo[name] = geo;
     });
     tpl.golemParts = parts;
@@ -1296,8 +2225,19 @@
       grp.name = 'golem_' + name;
       grp.add(new THREE.Mesh(parts.geo[name], parts.material));
       if (jointBall[name]) {
-        var ball = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(jointBall[name], 2), parts.material);
+        var ballGeo = new THREE.IcosahedronGeometry(jointBall[name], 2);
+        // 関節の岩球にも頂点カラーを付ける（付けないと黒くなる。43回目）
+        var bp = ballGeo.attributes.position;
+        var bcol = new Float32Array(bp.count * 3), bc = [0, 0, 0];
+        var piv2 = GOLEM_PIVOTS[name];
+        for (var bi = 0; bi < bp.count; bi++) {
+          var bx = bp.getX(bi), by = bp.getY(bi), bz = bp.getZ(bi);
+          var bl2 = Math.sqrt(bx * bx + by * by + bz * bz) || 1;
+          rockColor(bx + piv2[0], by + piv2[1], bz + piv2[2], bx / bl2, by / bl2, bz / bl2, bc);
+          bcol[bi * 3] = bc[0]; bcol[bi * 3 + 1] = bc[1]; bcol[bi * 3 + 2] = bc[2];
+        }
+        ballGeo.setAttribute('color', new THREE.BufferAttribute(bcol, 3));
+        var ball = new THREE.Mesh(ballGeo, parts.material);
         ball.scale.set(1, 1.12, 0.88);
         grp.add(ball);
       }
@@ -1318,15 +2258,56 @@
   }
   function easeInOut(k) { return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; }
   // たたきつけた瞬間／足を踏み込んだ瞬間の土煙（煙プールの type 3）
-  function spawnDust(x, z, n, spread, up) {
+  function spawnDust(x, z, n, spread, up, sizeMul) {
+    var sm = sizeMul || 1;
     for (var i = 0; i < n; i++) {
       var ang = Math.random() * Math.PI * 2;
       var r = (0.4 + Math.random() * 0.9) * spread;
       emitParticle(smokePool,
         x + Math.cos(ang) * 0.25, 0.12 + Math.random() * 0.15, z + Math.sin(ang) * 0.25,
         Math.cos(ang) * r, up * (0.5 + Math.random()), Math.sin(ang) * r,
-        0.55 + Math.random() * 0.5, 0.45 + Math.random() * 0.4, 2.4, 3);
+        0.55 + Math.random() * 0.5, (0.45 + Math.random() * 0.4) * sm, 2.4, 3);
     }
+  }
+  // 着地の沈み込みの形（42回目）。u は1歩の位相（0=着地）。着地の少し前から
+  // 体が落ち始め、着地直後に最も深く沈んで、支持脚の上をゆっくり乗り越えて
+  // 戻る。落ちる速さと戻る速さの非対称が「ドスン」という重さになる。
+  function golemSink(u) {
+    var x = (u + 0.09) % 1;
+    if (x < 0.20) { var k = x / 0.20; return 1 - (1 - k) * (1 - k); }
+    var k2 = (x - 0.20) / 0.80;
+    return 0.5 + 0.5 * Math.cos(Math.PI * k2);
+  }
+  // 足の軌道から太もも・膝の角度を解く（42回目、2リンクIK）。
+  // phi はその脚の周期位相（0=着地、接地は周期の52%）。接地中は足を地面に
+  // 固定し、体の前進（1.5m/s）と釣り合う速さで足を後ろへ送るので滑らない。
+  // 振り出しは足を持ち上げて前へ出し、着地直前に少し引き戻してから着く。
+  // bobY は歩行中の体の上下（負の値）で、足の目標は地面基準で決める。
+  var _legPose = { thigh: 0, flex: 0 };
+  function golemLegPose(phi, bobY) {
+    var ZF = 0.57, FS = 0.52, fz, fy;
+    if (phi < FS) {
+      var t = phi / FS;
+      fz = -ZF + 2 * ZF * t;
+      // 踵が上がってつま先で蹴り出す分、接地の後半は足裏中心を持ち上げる
+      fy = 0.03 + 0.12 * Math.pow(Math.max(0, (t - 0.72) / 0.28), 2);
+    } else {
+      var w = (phi - FS) / (1 - FS);
+      var ease = w + 0.11 * Math.sin(Math.PI * w) - 0.14 * Math.sin(2 * Math.PI * w);
+      fz = ZF - 2 * ZF * ease;
+      fy = 0.03 + 0.12 * (1 - w) * (1 - w)
+        + 0.20 * Math.sin(Math.PI * Math.pow(w, 1.15));
+    }
+    // 股ピボット（高さ1.30）から足裏中心へのベクトル。太もも0.50m・すね0.80m
+    var dy = (fy - bobY) - 1.30;
+    var d = Math.sqrt(dy * dy + fz * fz);
+    d = Math.max(0.35, Math.min(1.295, d));
+    var alpha = Math.atan2(-fz, -dy); // 股→足の向き（前が正）
+    var beta = Math.acos(Math.max(-1, Math.min(1, (0.25 + d * d - 0.64) / d)));
+    _legPose.thigh = alpha + beta;
+    _legPose.flex = Math.PI
+      - Math.acos(Math.max(-1, Math.min(1, (0.89 - d * d) / 0.8)));
+    return _legPose;
   }
   // ゴーレム1体分の姿勢を決める。parts が null（仮の形）のときは全身の揺れだけ。
   function applyGolemMotion(m, a, model, parts, now, dt) {
@@ -1335,13 +2316,16 @@
     }
     var dist = Math.sqrt((m.x - a.prevX) * (m.x - a.prevX) + (m.z - a.prevZ) * (m.z - a.prevZ));
     var speed = dt > 0 ? dist / dt : 0;
-    // 歩調は進んだ距離に合わせる（歩幅約1.07mで足が滑らない位相速度）
+    // 歩調は進んだ距離に合わせる（歩幅約1.14m、速度1.5m/sで約1.32歩/秒）
     var prevPhase = a.gPhase;
-    a.gPhase += dist / 0.34;
-    // 攻撃範囲内か（game-logic.js の tick と同じ条件）
+    a.gPhase += dist / 0.363;
+    // 攻撃範囲内か（game-logic.js の tick と同じ条件。アグロ中の
+    // プレイヤーが射程内の場合も含む。45回目）
     var foe = nearestFoe(m);
     var rng = L.MONSTER_STATS.golem.range;
     var inRange = (foe && Math.abs(foe.z - m.z) + Math.abs(foe.x - m.x) <= rng) ||
+      (m.aggroPlayer && state.player.alive &&
+        Math.abs(state.player.z - m.z) + Math.abs(state.player.x - m.x) <= rng) ||
       Math.abs((m.side === 'own' ? -38 : 38) - m.z) <= rng;
     // 溜め（wind）と振り下ろし（slam）の重み。cool は攻撃時に1へ戻り、
     // 0でダメージが発生するので、残り0.55秒から溜め始め、最後の0.13秒で
@@ -1352,9 +2336,11 @@
       else { var sk = 1 - m.cool / 0.13; slam = sk * sk; wind = 1 - slam; }
       if (wind > 0.5) a.gWinded = true;
     }
-    // 拳の着地点（41回目に実測：モデル座標で前0.78m・右0.44mの地面）
-    var fistX = m.x + (m.side === 'own' ? 0.44 : -0.44);
-    var fistZ = m.z + (m.side === 'own' ? -0.78 : 0.78);
+    // 拳の着地点（41回目に実測：モデル座標で前0.78m・右0.44mの地面）。
+    // アグロで向きが変わる場合に備え、現在の yaw で回して求める（45回目）。
+    var fistYaw = a.yaw || 0;
+    var fistX = m.x + Math.cos(fistYaw) * 0.44 - Math.sin(fistYaw) * 0.78;
+    var fistZ = m.z - Math.sin(fistYaw) * 0.44 - Math.cos(fistYaw) * 0.78;
     if (a.attackT < 0.55) {
       if (a.gWinded || a.gRecover) {
         // 着弾の瞬間に土煙を拳の接地点から出す
@@ -1386,57 +2372,66 @@
     var walkTarget = (speed > 0.15 && atk < 0.3) ? 1 : 0;
     a.gWalk += Math.max(-dt * 2.6, Math.min(dt * 2.6, walkTarget - a.gWalk));
     var wb = a.gWalk, p = a.gPhase;
-    // 歩行位相の緩急（41回目）：足が着いて体重が乗り移る間（位相π/2の
-    // 奇数倍付近）はゆっくり、脚の振り出しは速く。平均の歩幅・歩調と
-    // 踏み込みの位相は変えない。
-    var pp = p + 0.16 * Math.sin(2 * p);
-    var s = Math.sin(pp), c = Math.cos(pp);
-    var sArm = Math.sin(pp - 0.38); // 腕は慣性で脚より少し遅れて振れる
-    // 足を踏み込んだ瞬間（位相が π/2 の奇数倍を跨いだ）に土煙
+    // 歩行の位相（42回目）：cyc は2歩で1周期（左足の着地が0、右足が0.5）、
+    // u は1歩の位相（着地が0）。着地の沈み込みは u で決まる。
+    var cyc = (p / (2 * Math.PI)) % 1; if (cyc < 0) cyc += 1;
+    var u = (p / Math.PI) % 1; if (u < 0) u += 1;
+    var sink = golemSink(u);
+    // 歩行中の体の上下：少し屈んだ姿勢から、着地ごとに0.12m沈み込む
+    var bobWalk = -(0.04 + 0.12 * sink);
+    // 体重が支持脚に乗り移る形（左脚支持で+1、右脚支持で-1。支持中は
+    // 平らに保ち、両脚支持の短い間に素早く移る）
+    var shape = Math.tanh(1.9 * Math.sin(2 * Math.PI * (cyc - 0.02))) / Math.tanh(1.9);
+    // 足を踏み込んだ瞬間（位相が π の倍数を跨いだ）に土煙。偶数回が左足
     if (wb > 0.7 && speed > 0.15) {
-      var stepPrev = Math.floor((prevPhase - Math.PI / 2) / Math.PI);
-      var stepNow = Math.floor((p - Math.PI / 2) / Math.PI);
+      var stepPrev = Math.floor(prevPhase / Math.PI);
+      var stepNow = Math.floor(p / Math.PI);
       if (stepNow > stepPrev) {
-        var sideSign = (stepNow % 2 === 0) ? -1 : 1; // 踏み込んだ側の足元
-        var fx = m.side === 'own' ? sideSign * 0.3 : -sideSign * 0.3;
-        spawnDust(m.x + fx, m.z + (m.side === 'own' ? -0.45 : 0.45), 8, 0.95, 0.45);
+        var fx = ((stepNow % 2 === 0) ? -0.42 : 0.42) * (m.side === 'own' ? 1 : -1);
+        spawnDust(m.x + fx, m.z + (m.side === 'own' ? -0.57 : 0.57), 16, 1.3, 0.75, 1.35);
       }
     }
     var idle = Math.sin(now / 1000 * 1.3 + a.seed) * 0.012 * (1 - wb) * (1 - atk);
     // 体の上下：着地で深く鋭く沈み、溜めで少し浮き、たたきつけでは
     // 腰を落として拳を地面へ届かせる
-    model.position.y = (0.015 - 0.070 * Math.pow(0.5 - 0.5 * Math.cos(2 * pp), 1.4)) * wb
-      + 0.02 * wind - 0.26 * slam + idle;
+    model.position.y = bobWalk * wb + 0.02 * wind - 0.26 * slam + idle;
     if (!parts) {
       // 仮の形：全身の揺れと前傾だけ（前傾は rotation.x が負）
-      model.rotation.z = 0.09 * s * wb - 0.16 * slam;
-      model.rotation.x = -0.07 * wb + 0.18 * wind - 0.85 * slam;
-      model.rotation.y = 0.13 * s * wb - 0.38 * wind + 0.30 * slam;
+      model.rotation.z = 0.14 * shape * wb - 0.16 * slam;
+      model.rotation.x = -(0.11 + 0.05 * sink) * wb + 0.18 * wind - 0.85 * slam;
+      model.rotation.y = -0.15 * Math.sin(2 * Math.PI * (cyc - 0.02) - 0.35) * wb
+        - 0.38 * wind + 0.30 * slam;
       return;
     }
-    // 脚：左右交互に前へ。膝は前に振る間に曲げて足を持ち上げる。
-    // たたきつけではランジ状に曲げて腰の落下分を吸収し、足を地面に残す
-    parts.thighL.rotation.x = 0.42 * s * wb + 0.30 * wind + 1.10 * slam;
-    parts.thighR.rotation.x = -0.42 * s * wb - 0.25 * wind - 0.82 * slam;
-    // すねの後半項は足首の代わり：踏み込んだ足が平らに着き、蹴り出しでつま先が伸びる
-    parts.shinL.rotation.x = -1.04 * Math.pow(Math.max(0, c), 1.2) * wb - 0.20 * s * wb
-      - 0.35 * wind - 1.42 * slam;
-    parts.shinR.rotation.x = -1.04 * Math.pow(Math.max(0, -c), 1.2) * wb + 0.20 * s * wb
-      - 0.10 * wind + 0.02 * slam;
-    // 胴：重心の左右移動・肩のひねり・前傾（前傾は rotation.x が負）。
-    // 溜めで反らし、たたきつけで深く前に倒し込む
-    parts.torso.rotation.x = -(0.07 - 0.03 * Math.cos(2 * pp)) * wb
+    // 脚：足の軌道からIKで解く（42回目）。たたきつけではランジ状に曲げて
+    // 腰の落下分を吸収し、足を地面に残す（41回目のまま）
+    var lp = golemLegPose(cyc, bobWalk);
+    var thighLw = lp.thigh, flexLw = lp.flex;
+    lp = golemLegPose((cyc + 0.5) % 1, bobWalk);
+    parts.thighL.rotation.x = thighLw * wb + 0.30 * wind + 1.10 * slam;
+    parts.thighR.rotation.x = lp.thigh * wb - 0.25 * wind - 0.82 * slam;
+    parts.shinL.rotation.x = -flexLw * wb - 0.35 * wind - 1.42 * slam;
+    parts.shinR.rotation.x = -lp.flex * wb - 0.10 * wind + 0.02 * slam;
+    // 胴：重心の左右移動・ロール・肩のひねり・前傾（前傾は rotation.x が負）。
+    // 前傾は着地の沈み込みに合わせて倒れ込み、肩は脚と逆にひねる。
+    // 溜めで反らし、たたきつけで深く前に倒し込む（41回目のまま）
+    parts.torso.rotation.x = -(0.11 + 0.05 * sink) * wb
       + 0.25 * wind - 1.15 * slam + idle;
-    parts.torso.rotation.z = 0.11 * s * wb + 0.10 * wind - 0.28 * slam;
-    parts.torso.rotation.y = 0.13 * s * wb - 0.38 * wind + 0.30 * slam;
-    // 重心の左右移動：踏み込んだ足の側へ胴を寄せ、たたきつけでは拳側へ
-    parts.torso.position.x = -0.055 * s * wb - 0.03 * wind + 0.05 * slam;
+    parts.torso.rotation.z = 0.16 * shape * wb + 0.10 * wind - 0.28 * slam;
+    parts.torso.rotation.y = -0.15 * Math.sin(2 * Math.PI * (cyc - 0.02) - 0.35) * wb
+      - 0.38 * wind + 0.30 * slam;
+    // 重心の左右移動：支持脚の真上に体が来るよう胴を寄せ、たたきつけでは拳側へ
+    parts.torso.position.x = -0.085 * shape * wb - 0.03 * wind + 0.05 * slam;
+    // 腕：脚と逆位相に、慣性で遅れて大きく振れる。振り切った位置で少し
+    // ためてから戻る形（tanhで潰した正弦）にして重く見せる
+    var armLw = Math.tanh(1.3 * Math.sin(2 * Math.PI * (cyc - 0.33))) / Math.tanh(1.3);
+    var armRw = Math.tanh(1.3 * Math.sin(2 * Math.PI * (cyc - 0.83))) / Math.tanh(1.3);
     // 左腕：歩きでは脚と逆位相に遅れて振れ、攻撃では反動で後ろへ
-    parts.armL.rotation.x = -0.58 * sArm * wb * (1 - atk) - 0.60 * wind + 0.55 * slam;
-    parts.armL.rotation.z = -0.07 - 0.08 * wind;
+    parts.armL.rotation.x = 0.66 * armLw * wb * (1 - atk) - 0.60 * wind + 0.55 * slam;
+    parts.armL.rotation.z = -0.07 + 0.05 * shape * wb - 0.08 * wind;
     // 右腕：歩きの振れから、溜めで大きく振り上げ、地面へたたきつける
-    parts.armR.rotation.x = 0.58 * sArm * wb * (1 - atk) + 2.45 * wind + 1.50 * slam;
-    parts.armR.rotation.z = 0.07 + 0.28 * wind - 0.17 * slam;
+    parts.armR.rotation.x = 0.66 * armRw * wb * (1 - atk) + 2.45 * wind + 1.50 * slam;
+    parts.armR.rotation.z = 0.07 + 0.05 * shape * wb + 0.28 * wind - 0.17 * slam;
   }
 
   // ---- モンスターのモーション（見た目だけ。ダメージ判定は game-logic.js のまま） ----
@@ -1446,19 +2441,100 @@
   // 前フレームより大きく跳ね上がったら「今攻撃した」とみなす。
   var animState = {}; // id -> {phase, prevCool, prevX, prevZ, attackT, dirX, dirZ, hopY, squash, seed}
   function nearestFoe(m) {
+    // game-logic.js と同じ距離の取り方（ワイバーンだけユークリッド、44回目）
     var best = null, bd = 1e9;
     state.monsters.forEach(function (o) {
       if (o.side === m.side) return;
-      var d = Math.abs(o.z - m.z) + Math.abs(o.x - m.x);
+      var d = m.kind === 'wyvern'
+        ? Math.sqrt((o.z - m.z) * (o.z - m.z) + (o.x - m.x) * (o.x - m.x))
+        : Math.abs(o.z - m.z) + Math.abs(o.x - m.x);
       if (d < bd) { bd = d; best = o; }
     });
     return best;
   }
-  function attackDir(m) {
+  function foeDist(m, o) {
+    return m.kind === 'wyvern'
+      ? Math.sqrt((o.z - m.z) * (o.z - m.z) + (o.x - m.x) * (o.x - m.x))
+      : Math.abs(o.z - m.z) + Math.abs(o.x - m.x);
+  }
+  // ---- モンスターの向き（46回目） ----
+  // 45回目まではワイバーン（射程内の相手だけ）とゴーレム（射程内の敵／
+  // アグロ対象）だけ向きを更新していて、スライムは召喚時の向きのまま
+  // だった。そのためアグロでプレイヤーへ向かってくるスライムが横を
+  // 向いたまま近づいて見えた。ワイバーンもアグロ追跡で射程外の間は
+  // 進行方向へ向き直ってしまっていた。全モンスター共通で、game-logic.js
+  // の状態遷移と同じ優先順位で「向く相手」を決める：
+  //   射程内の敵モンスター（攻撃中・ワイバーンの後退中も相手を向く）
+  //   > アグロ対象（攻撃者へ向かう／プレイヤーを殴る・後退中も相手を向く）
+  //   > 敵本丸（本丸を攻撃中）> 通常前進（進行方向）
+  // 旋回は瞬間的に回さず上限速度で滑らかに。スライムは速く、
+  // ゴーレムは重くゆっくり、ワイバーンは従来どおり。
+  var TURN_SPEED = { slime: 4.5, golem: 1.8, wyvern: 2.8 }; // rad/s
+  function aggroFaceTarget(m) {
+    // game-logic.js の aggroTarget と同じ有効条件（状態は変えない）
+    if (state.time > m.aggroUntil) return null;
+    if (m.aggroPlayer) {
+      if (!state.player.alive) return null;
+      var pd = Math.sqrt((state.player.x - m.x) * (state.player.x - m.x) +
+        (state.player.z - m.z) * (state.player.z - m.z));
+      return pd > L.AGGRO_DROP_DIST ? null : state.player;
+    }
+    if (m.aggroId == null) return null;
+    var t = null;
+    state.monsters.forEach(function (o) { if (o.id === m.aggroId) t = o; });
+    if (!t) return null;
+    var d = Math.sqrt((t.x - m.x) * (t.x - m.x) + (t.z - m.z) * (t.z - m.z));
+    return d > L.AGGRO_DROP_DIST ? null : t;
+  }
+  function faceTarget(m) {
     var foe = nearestFoe(m);
-    if (foe) {
+    if (foe && foeDist(m, foe) <= L.MONSTER_STATS[m.kind].range) return foe;
+    var ag = aggroFaceTarget(m);
+    if (ag) return ag;
+    var turret = L.aggroTurretTarget(state, m) || L.nearestTurret(state, m, L.CONFIG.turretDetectRange);
+    if (turret) return turret;
+    var tz = m.side === 'own' ? -38 : 38;
+    if (Math.abs(tz - m.z) <= L.MONSTER_STATS[m.kind].range) return { x: 0, z: tz };
+    return null; // 通常前進（進行方向を向く）
+  }
+  function updateMonsterFacing(m, a, g, dt) {
+    var t = faceTarget(m);
+    var targetYaw;
+    if (t) {
+      var dx = t.x - m.x, dz = t.z - m.z;
+      // モデルの正面は -Z。相手方向 (dx,dz) を向く yaw は atan2(-dx,-dz)
+      targetYaw = (dx * dx + dz * dz < 1e-6) ? a.yaw : Math.atan2(-dx, -dz);
+    } else {
+      targetYaw = m.side === 'enemy' ? Math.PI : 0;
+    }
+    var dyaw = targetYaw - a.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    var maxTurn = TURN_SPEED[m.kind] * dt;
+    a.yaw += Math.max(-maxTurn, Math.min(maxTurn, dyaw));
+    g.rotation.y = a.yaw;
+  }
+  function attackDir(m) {
+    // game-logic.js の優先順位に合わせる（45回目）：射程内の敵モンスターが
+    // いればそちら、なければアグロ中のプレイヤー、それもなければ近い敵。
+    var foe = nearestFoe(m);
+    if (foe && foeDist(m, foe) <= L.MONSTER_STATS[m.kind].range) {
       var dx = foe.x - m.x, dz = foe.z - m.z, len = Math.sqrt(dx * dx + dz * dz) || 1;
       return { x: dx / len, z: dz / len, foe: foe };
+    }
+    if (m.aggroPlayer && state.player.alive) {
+      var pdx = state.player.x - m.x, pdz = state.player.z - m.z;
+      var plen = Math.sqrt(pdx * pdx + pdz * pdz) || 1;
+      return { x: pdx / plen, z: pdz / plen, foe: null, player: true };
+    }
+    var turret = L.aggroTurretTarget(state, m) || L.nearestTurret(state, m, L.CONFIG.turretDetectRange);
+    if (turret && foeDist(m, turret) <= L.MONSTER_STATS[m.kind].range) {
+      var tdx = turret.x - m.x, tdz = turret.z - m.z, tlen = Math.sqrt(tdx * tdx + tdz * tdz) || 1;
+      return { x: tdx / tlen, z: tdz / tlen, foe: turret };
+    }
+    if (foe) {
+      var dx2 = foe.x - m.x, dz2 = foe.z - m.z, len2 = Math.sqrt(dx2 * dx2 + dz2 * dz2) || 1;
+      return { x: dx2 / len2, z: dz2 / len2, foe: foe };
     }
     return { x: 0, z: m.side === 'own' ? -1 : 1, foe: null };
   }
@@ -1477,6 +2553,7 @@
         a = animState[m.id] = {
           phase: Math.random() * 6.28, prevCool: m.cool, prevX: m.x, prevZ: m.z,
           attackT: 99, dirX: 0, dirZ: m.side === 'own' ? -1 : 1,
+          yaw: m.side === 'enemy' ? Math.PI : 0, // 向き（相手／進行方向へ滑らかに回る、46回目）
           hopY: 0, squash: 99, seed: Math.random() * 10,
           combat: 0, bones: null, bonesModel: null, // ワイバーンの戦闘態勢のブレンドと骨キャッシュ
           mouth: new THREE.Vector3(), face: new THREE.Vector3(0, 0, -1), mouthOk: false // 炎の口元（実測）と体の正面
@@ -1493,13 +2570,22 @@
       a.attackT += dt;
       // ワイバーンの戦闘態勢：攻撃対象（敵モンスター／敵本丸）が攻撃範囲内に
       // いる間だけ戦闘態勢にする。game-logic.js の tick と同じ条件
-      // （敵モンスター：マンハッタン距離≦射程3.0、本丸：|本丸z - z|≦3.0）。
-      // 対象がいなくなったら 0.4 秒かけて飛行体制に戻る。
+      // （44回目：敵モンスターはユークリッド距離≦射程7.5、本丸は
+      // |本丸z - z|≦7.5）。対象がいなくなったら 0.4 秒かけて飛行体制に戻る。
       if (m.kind === 'wyvern') {
         var inCombat = false;
         var foe = nearestFoe(m);
         var rng = L.MONSTER_STATS.wyvern.range;
-        if (foe && Math.abs(foe.z - m.z) + Math.abs(foe.x - m.x) <= rng) inCombat = true;
+        var foeInRange = foe && foeDist(m, foe) <= rng;
+        // アグロ中のプレイヤーが射程内でも戦闘態勢になる（45回目）
+        var playerInRange = m.aggroPlayer && state.player.alive &&
+          Math.sqrt((state.player.x - m.x) * (state.player.x - m.x) +
+            (state.player.z - m.z) * (state.player.z - m.z)) <= rng;
+        var turretInRange = false;
+        (state.turrets || []).forEach(function (t) {
+          if (t.alive && t.side !== m.side && foeDist(m, t) <= rng) turretInRange = true;
+        });
+        if (foeInRange || playerInRange || turretInRange) inCombat = true;
         else {
           var tz = m.side === 'own' ? -38 : 38;
           if (Math.abs(tz - m.z) <= rng) inCombat = true;
@@ -1507,6 +2593,11 @@
         var combatTarget = inCombat ? 1 : 0;
         a.combat += Math.max(-dt / 0.4, Math.min(dt / 0.4, combatTarget - a.combat));
       }
+      // 向き（46回目）：全モンスター共通。射程内の敵／アグロ対象／本丸／
+      // 進行方向の優先順位で相手の方を向き、旋回速度の上限で滑らかに回る。
+      // 姿勢・口元・土煙の計算より前に確定させるので、炎や拳の位置も
+      // 新しい向きに追随する。
+      updateMonsterFacing(m, a, g, dt);
       // ワイバーンのはばたき（スキンアニメーション）を進める
       if (g.userData.mixer) g.userData.mixer.update(dt);
       // 攻撃モーション：素早く前に出て、跳ね返るように戻る（0.5秒）
@@ -1603,9 +2694,11 @@
   // ---- 視点移動と射撃（ADS含む） ----
   // 視点はマウス移動だけ。左クリックは単発（押した瞬間の1発）。
   // 長押ししても連射しない。連打すればその分だけ撃てる（クールダウン0.3秒はそのまま）。
-  // ポインタロック中：mousemoveで視点。取れていないとき：何も押していない
-  // マウス移動（e.buttons === 0）で視点。左クリックを押しながら動かしても視点は回さない。
+  // ポインタロック中：mousemoveで視点。取れていないとき：左ボタンを
+  // 押していないマウス移動で視点。左クリックを押しながら動かしても視点は回さない。
   // 右クリック長押し＝ADS：FOVを75→50に絞り、感度と移動速度を落とす。
+  // ADS中（右ボタン長押し）も視点は動く（45回目。以前は e.buttons === 0
+  // の条件で、右ボタンを押している間フォールバック視点が止まっていた）。
   var lastX = 0, lastY = 0, lastInit = false, ads = false;
   function lookSens() { return ads ? 0.0012 : 0.0025; }
   function setAds(v) {
@@ -1618,7 +2711,7 @@
     if (document.pointerLockElement === canvas) {
       yaw -= e.movementX * lookSens();
       pitch -= e.movementY * lookSens();
-    } else if (e.buttons === 0) {
+    } else if ((e.buttons & 1) === 0) { // 左ボタン以外（右長押しADS含む）は視点が動く
       yaw -= (e.clientX - lastX) * lookSens() * 1.6;
       pitch -= (e.clientY - lastY) * lookSens() * 1.6;
     } else { lastX = e.clientX; lastY = e.clientY; return; }
@@ -1648,27 +2741,229 @@
   document.querySelectorAll('.sum').forEach(function (el) {
     el.addEventListener('click', function () { trySummon(el.getAttribute('data-kind')); });
   });
-  document.getElementById('startBtn').addEventListener('click', function () {
-    document.getElementById('start').classList.add('hidden');
-    safePointerLock();
-  });
-  document.getElementById('againBtn').addEventListener('click', function () {
+  // ---- 画面遷移（47回目） ----
+  var resultAwarded = false;
+  var explosionT = 0, explodedSide = null, explosionBurstT = 0;
+  function showScreen(name) {
+    screen = name;
+    document.getElementById('titleScreen').classList.toggle('hidden', name !== 'title');
+    document.getElementById('setupScreen').classList.toggle('hidden', name !== 'setup');
+    document.getElementById('difficultyScreen').classList.toggle('hidden', name !== 'difficulty');
+    document.getElementById('resultScreen').classList.toggle('hidden', name !== 'result');
+    document.getElementById('hud').style.display =
+      (name === 'battle' || name === 'exploding') ? '' : 'none';
+    if (name !== 'battle') {
+      setAds(false);
+      if (document.exitPointerLock) document.exitPointerLock();
+    }
+    refreshCursor();
+  }
+  function effectText(key, lv) {
+    if (key === 'baseHp') return '櫓の耐久力 ' + L.upgradeEffect(key, lv).toLocaleString();
+    if (key === 'turretAtk') return '攻撃力 ' + L.upgradeEffect(key, lv).toLocaleString() +
+      ' / ' + L.turretInterval(lv).toFixed(1) + '秒に1回';
+    if (key === 'turretCount') return L.upgradeEffect(key, lv) + '個配置';
+    return '耐久値 ' + L.upgradeEffect(key, lv).toLocaleString();
+  }
+  function updateSetup() {
+    document.getElementById('coinBalance').textContent = profile.coins.toLocaleString();
+    document.getElementById('coinBalance2').textContent = profile.coins.toLocaleString();
+    document.querySelectorAll('.stageCard').forEach(function (el) {
+      el.classList.toggle('selected', el.getAttribute('data-stage') === selectedStage);
+    });
+    var html = '<h2>櫓強化</h2>';
+    L.UPGRADE_KEYS.forEach(function (key) {
+      var lv = profile.upgrades[key];
+      var cost = L.upgradeCost(lv);
+      var pips = '';
+      for (var i = 1; i <= 10; i++) pips += i <= lv ? '●' : '○';
+      html += '<div class="upgradeRow"><div><div class="name">' + L.UPGRADE_INFO[key].label +
+        '　Lv' + lv + '</div><div class="effect">' + effectText(key, lv) +
+        (lv < 10 ? ' → Lv' + (lv + 1) + '：' + effectText(key, lv + 1) : '（最大）') +
+        '</div></div><div class="pips">' + pips + '</div>' +
+        '<button class="upgradeBtn" data-upgrade="' + key + '"' +
+        (L.canUpgrade(profile, key) ? '' : ' disabled') + '>' +
+        (lv >= 10 ? 'MAX' : '強化 🪙' + cost.toLocaleString()) + '</button></div>';
+    });
+    document.getElementById('upgradePanel').innerHTML = html;
+  }
+  function updateDifficulty() {
+    document.getElementById('coinBalance2').textContent = profile.coins.toLocaleString();
+    var desc = {
+      beginner: '初心者にもやさしいが敵は多め。敵櫓30,000・防衛1個',
+      intermediate: '敵の攻撃力が少し高く数も多い。敵櫓35,000・防衛3個',
+      advanced: '敵櫓の耐久と防衛攻撃力が高い。敵櫓45,000・防衛6個',
+      super: '敵は最高レベル。敵櫓50,000・防衛10個・攻撃力1000'
+    };
+    var html = '';
+    Object.keys(L.DIFFICULTIES).forEach(function (key) {
+      var d = L.DIFFICULTIES[key];
+      html += '<div class="diffCard" data-difficulty="' + key + '"><b>' + d.label + '</b>' +
+        '<div class="reward">勝利 🪙' + d.reward.toLocaleString() + '</div>' +
+        '<div>敗北 🪙' + Math.floor(d.reward / 3).toLocaleString() + '</div>' +
+        '<p>' + desc[key] + '</p></div>';
+    });
+    document.getElementById('diffRow').innerHTML = html;
+  }
+  function clearBattleObjects() {
     Object.keys(monsterMeshes).forEach(function (id) { scene.remove(monsterMeshes[id]); });
     monsterMeshes = {};
-    // 残っている弾・フラッシュ・炎も消す
+    animState = {};
     bullets.forEach(function (b) { scene.remove(b.mesh); scene.remove(b.line); });
     bullets.length = 0;
     flashes.forEach(function (f) { scene.remove(f.mesh); });
     flashes.length = 0;
     resetFires();
-    state = L.createGame();
+    clearTurrets();
+  }
+  function resetBaseVisuals() {
+    [ownBaseGroup, enemyBaseGroup].forEach(function (g, i) {
+      g.visible = true;
+      g.position.set(0, 0, i === 0 ? 38 : -38);
+      g.rotation.set(0, 0, 0);
+      g.scale.set(1, 1, 1);
+    });
+    shooter.visible = true;
+    baseDamageAcc.own = 0;
+    baseDamageAcc.enemy = 0;
+  }
+  function startBattle(difficulty) {
+    selectedDifficulty = difficulty;
+    clearBattleObjects();
+    resetBaseVisuals();
+    applyStage(selectedStage);
+    state = L.createGame({
+      stage: selectedStage, difficulty: selectedDifficulty, upgrades: profile.upgrades
+    });
     enemySummonTimer = 1.5;
+    aiTimer = 0;
+    resultAwarded = false;
+    explodedSide = null;
     resetPlayer();
     setAds(false);
-    document.getElementById('end').classList.add('hidden');
+    syncTurrets();
+    showScreen('battle');
     cursorShown = false;
     safePointerLock();
     refreshCursor();
+    showMsg(L.DIFFICULTIES[difficulty].label + 'スタート！ 敵の櫓を壊そう');
+  }
+  function spawnExplosion(x, y, z, scale) {
+    scale = scale || 1;
+    for (var i = 0; i < 46 * scale; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var up = Math.random() * 7 * scale;
+      var sp = (2 + Math.random() * 7) * scale;
+      emitParticle(flamePool, x, y + Math.random() * 2 * scale, z,
+        Math.cos(a) * sp, up, Math.sin(a) * sp,
+        0.55 + Math.random() * 0.8, 1.1 * scale, 2.6, 0);
+    }
+    for (var j = 0; j < 30 * scale; j++) {
+      var a2 = Math.random() * Math.PI * 2;
+      var sp2 = (1 + Math.random() * 5) * scale;
+      emitParticle(smokePool, x, y + Math.random() * 3 * scale, z,
+        Math.cos(a2) * sp2, 2.5 + Math.random() * 5 * scale, Math.sin(a2) * sp2,
+        1.4 + Math.random() * 1.6, 1.6 * scale, 2.4, 2);
+    }
+    spawnFlash(new THREE.Vector3(x, y + 1.5 * scale, z), true);
+  }
+  function processEvents() {
+    if (!state.events || !state.events.length) return;
+    var evs = state.events.splice(0, state.events.length);
+    evs.forEach(function (ev) {
+      if (ev.type === 'turretShot') {
+        var tg = turretMeshes[ev.id];
+        if (tg) tg.userData.recoil = 1;
+        var mdx = ev.tx - ev.x, mdz = ev.tz - ev.z;
+        var mlen = Math.sqrt(mdx * mdx + mdz * mdz) || 1;
+        spawnBullet(
+          new THREE.Vector3(ev.x + mdx / mlen * 2.25, 2.38, ev.z + mdz / mlen * 2.25),
+          new THREE.Vector3(ev.tx, ev.targetPlayer ? 1.7 : 1.2, ev.tz),
+          true, ev.side === 'own' ? 0x6fc3ff : 0xff7a4d);
+      } else if (ev.type === 'turretDestroyed') {
+        spawnExplosion(ev.x, 1.2, ev.z, 0.65);
+        showMsg((ev.side === 'enemy' ? '敵' : '自軍') + 'の防衛システムを破壊！');
+      }
+    });
+  }
+  function beginExplosion() {
+    explodedSide = state.result === 'win' ? 'enemy' : 'own';
+    explosionT = 0;
+    explosionBurstT = 0;
+    showScreen('exploding');
+    if (document.exitPointerLock) document.exitPointerLock();
+    var z = explodedSide === 'enemy' ? -38 : 38;
+    spawnExplosion(0, 4, z, 2.6);
+    spawnExplosion(-4, 2, z, 1.8);
+    spawnExplosion(4, 7, z, 1.8);
+  }
+  function finishBattle() {
+    if (!resultAwarded) {
+      resultAwarded = true;
+      var earned = L.resultCoins(state.difficulty, state.result);
+      profile.coins += earned;
+      saveProfile();
+      state.earnedCoins = earned;
+    }
+    var dealt = Math.max(0, state.baseMax.enemy - Math.max(0, state.base.enemy));
+    var ratio = dealt / state.baseMax.enemy;
+    var title = document.getElementById('resultTitle');
+    title.textContent = state.result === 'win' ? 'YOU WIN' : 'YOU LOSE';
+    title.className = state.result === 'win' ? 'win' : 'lose';
+    document.getElementById('resultStats').innerHTML =
+      L.DIFFICULTIES[state.difficulty].label + ' / ' + (state.stage === 'forest' ? '森' : '街') + '<br>' +
+      '相手の櫓の耐久値を ' + Math.round(dealt).toLocaleString() + ' 減らした（' +
+      Math.round(ratio * 100) + '%）<br>' +
+      '自軍の櫓 残り ' + Math.max(0, Math.round(state.base.own)).toLocaleString() +
+      ' / ' + state.baseMax.own.toLocaleString() + '<br>' +
+      '獲得コイン 🪙' + (state.earnedCoins || 0).toLocaleString() +
+      '　所持コイン 🪙' + profile.coins.toLocaleString();
+    showScreen('result');
+    cursorShown = true;
+    refreshCursor();
+  }
+  document.getElementById('titleScreen').addEventListener('click', function () {
+    updateSetup();
+    showScreen('setup');
+  });
+  document.querySelectorAll('.stageCard').forEach(function (el) {
+    el.addEventListener('click', function () {
+      applyStage(el.getAttribute('data-stage'));
+      updateSetup();
+    });
+  });
+  document.getElementById('upgradePanel').addEventListener('click', function (e) {
+    var key = e.target && e.target.getAttribute && e.target.getAttribute('data-upgrade');
+    if (!key) return;
+    if (L.applyUpgrade(profile, key)) {
+      saveProfile();
+      updateSetup();
+    }
+  });
+  document.getElementById('setupBackBtn').addEventListener('click', function () { showScreen('title'); });
+  document.getElementById('setupNextBtn').addEventListener('click', function () {
+    updateDifficulty();
+    showScreen('difficulty');
+  });
+  document.getElementById('diffBackBtn').addEventListener('click', function () {
+    updateSetup();
+    showScreen('setup');
+  });
+  document.getElementById('diffRow').addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && !(el.getAttribute && el.getAttribute('data-difficulty'))) el = el.parentNode;
+    if (el) startBattle(el.getAttribute('data-difficulty'));
+  });
+  document.getElementById('resultBackBtn').addEventListener('click', function () {
+    clearBattleObjects();
+    resetBaseVisuals();
+    updateSetup();
+    showScreen('setup');
+  });
+  document.getElementById('resultTitleBtn').addEventListener('click', function () {
+    clearBattleObjects();
+    resetBaseVisuals();
+    showScreen('title');
   });
   window.addEventListener('resize', function () {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -1685,6 +2980,14 @@
       // GLBは子グループの中にメッシュがあるので、traverseで全部集める
       monsterMeshes[id].traverse(function (o) { if (o.isMesh) list.push(o); });
     });
+    // 敵の防衛システムも撃てる（47回目）
+    Object.keys(turretMeshes).forEach(function (id) {
+      var t = L.turretById(state, id);
+      if (!t || !t.alive || t.side !== 'enemy') return;
+      turretMeshes[id].traverse(function (o) {
+        if (o.isMesh && o.userData.turretId) list.push(o);
+      });
+    });
     return list;
   }
   // ---- プレイヤーの弾（見えるトレーサー＋着弾フラッシュ） ----
@@ -1695,8 +2998,8 @@
   var flashes = []; // {mesh, t, dur, max}
   var bulletGeo = new THREE.SphereGeometry(0.09, 8, 6);
   var bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe14d });
-  function spawnBullet(from, to, hit) {
-    var mesh = new THREE.Mesh(bulletGeo, bulletMat);
+  function spawnBullet(from, to, hit, color) {
+    var mesh = new THREE.Mesh(bulletGeo, color ? new THREE.MeshBasicMaterial({ color: color }) : bulletMat);
     mesh.position.copy(from);
     scene.add(mesh);
     var lg = new THREE.BufferGeometry();
@@ -1704,7 +3007,7 @@
       from.x, from.y, from.z, from.x, from.y, from.z
     ]), 3));
     var line = new THREE.Line(lg, new THREE.LineBasicMaterial({
-      color: 0xffe14d, transparent: true, opacity: 0.9
+      color: color || 0xffe14d, transparent: true, opacity: 0.9
     }));
     scene.add(line);
     var dist = from.distanceTo(to);
@@ -1758,7 +3061,7 @@
     }
   }
   function shoot() {
-    if (state.over || !state.player.alive || state.player.cool > 0) return;
+    if (screen !== 'battle' || state.over || !state.player.alive || state.player.cool > 0) return;
     raycaster.setFromCamera({ x: 0, y: 0 }, camera);
     raycaster.far = L.CONFIG.gunRange;
     var hits = raycaster.intersectObjects(shootables(), false);
@@ -1778,6 +3081,7 @@
     var o = hits[0].object;
     var ok = false;
     if (o.userData.type === 'base') ok = L.shoot(state, { type: 'base' });
+    else if (o.userData.turretId) ok = L.shoot(state, { type: 'turret', id: o.userData.turretId });
     else if (o.userData.monsterId) ok = L.shoot(state, { type: 'monster', id: o.userData.monsterId });
     if (ok) flash('＋');
   }
@@ -1787,7 +3091,7 @@
     setTimeout(function () { c.textContent = '＋'; }, 80);
   }
   function trySummon(kind) {
-    if (state.over || !state.player.alive) return;
+    if (screen !== 'battle' || state.over || !state.player.alive) return;
     var m = L.summon(state, 'own', kind);
     if (!m) {
       var why;
@@ -1810,25 +3114,48 @@
   function updateHud() {
     document.getElementById('timer').textContent = fmt(L.timeLeft(state));
     document.getElementById('ownHpBar').firstElementChild.style.width =
-      Math.max(0, state.base.own / L.CONFIG.baseHp * 100) + '%';
+      Math.max(0, state.base.own / state.baseMax.own * 100) + '%';
     document.getElementById('enemyHpBar').firstElementChild.style.width =
-      Math.max(0, state.base.enemy / L.CONFIG.baseHp * 100) + '%';
+      Math.max(0, state.base.enemy / state.baseMax.enemy * 100) + '%';
     document.getElementById('energyBar').firstElementChild.style.width =
       (state.energy / L.CONFIG.energyMax * 100) + '%';
     document.getElementById('xp').textContent =
       'エネルギー ' + Math.floor(state.energy) + ' / 100　Lv' + state.level +
       '（敵Lv' + state.enemyLevel + '）　経験値 ' + state.xp + '/' + state.xpNext +
-      '　自軍本丸 ' + Math.max(0, Math.round(state.base.own)) +
-      '　敵本丸 ' + Math.max(0, Math.round(state.base.enemy));
+      '　自軍櫓 ' + Math.max(0, Math.round(state.base.own)).toLocaleString() +
+      '　敵櫓 ' + Math.max(0, Math.round(state.base.enemy)).toLocaleString() +
+      '　' + L.DIFFICULTIES[state.difficulty].label + '・' + (state.stage === 'forest' ? '森' : '街');
     document.getElementById('hp').textContent = state.player.alive
       ? 'HP ' + Math.max(0, Math.round(state.player.hp))
-      : 'やられた！ リスポーンまで ' + Math.ceil(state.player.respawnIn) + '秒';
+      : (state.player.deathCause ? state.player.deathCause + 'にやられた！ ' : 'やられた！ ') +
+        'リスポーンまで ' + Math.ceil(state.player.respawnIn) + '秒';
+    // 死因表示（49回目）：リスポーン待機中は画面中央に何にやられたか出す
+    var deathEl = document.getElementById('deathMsg');
+    if (!state.player.alive && screen === 'battle') {
+      deathEl.innerHTML = (state.player.deathCause
+          ? state.player.deathCause + 'にやられた' : 'やられた') +
+        '<small>リスポーンまで ' + Math.ceil(state.player.respawnIn) + '秒</small>';
+      deathEl.classList.remove('hidden');
+    } else {
+      deathEl.classList.add('hidden');
+    }
+    // 被弾方向表示（49回目）：直近0.8秒の被弾を、攻撃者の方向に赤い矢印で出す
+    var dmgEl = document.getElementById('dmgDir');
+    var lh = state.player.lastHit;
+    if (state.player.alive && lh && state.time - lh.at < 0.8) {
+      var rel = Math.atan2(lh.x - playerPos.x, -(lh.z - playerPos.z)) + yaw;
+      dmgEl.style.opacity = String(0.95 * (1 - (state.time - lh.at) / 0.8));
+      dmgEl.style.transform = 'translate(-50%,-50%) rotate(' + rel + 'rad) translateY(-72px)';
+    } else {
+      dmgEl.style.opacity = '0';
+    }
     document.querySelectorAll('.sum').forEach(function (el) {
       var k = el.getAttribute('data-kind');
       var c = L.costOf(state, k);
       // 上限（1陣営15体）に達したら分かる表示にする（ボタンも薄くなる）
       var atCap = L.countMonsters(state, 'own') >= L.CONFIG.maxMonstersPerSide;
-      el.querySelector('.cost').textContent = atCap ? '最大15体' : (c === 0 ? 'コスト 無料' : 'コスト ' + c);
+      el.querySelector('.cost').textContent = atCap ? '最大15体' :
+        (!L.unlockedAt(state, k) ? Math.ceil(L.CONFIG.unlockAt[k] - state.time) + '秒後' : 'コスト ' + c);
       el.classList.toggle('locked', !L.canSummon(state, k));
     });
     var log = state.log.slice(-3).join('<br>');
@@ -1841,8 +3168,41 @@
     requestAnimationFrame(loop);
     var dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (!document.getElementById('start').classList.contains('hidden')) {
+    if (screen !== 'battle' && screen !== 'exploding') {
+      // メニュー中は戦場を少し引いた視点で見せる
+      camera.position.set(0, 11, 46);
+      camera.lookAt(0, 3, -12);
+      syncTurrets(dt);
+      syncBaseVisuals(dt, now);
+      updateBullets(dt);
+      updateFires(dt);
       renderer.render(scene, camera);
+      return;
+    }
+    if (screen === 'exploding') {
+      explosionT += dt;
+      explosionBurstT -= dt;
+      var bz = explodedSide === 'enemy' ? -38 : 38;
+      var bg = explodedSide === 'enemy' ? enemyBaseGroup : ownBaseGroup;
+      if (explosionBurstT <= 0 && explosionT < 1.9) {
+        explosionBurstT = 0.32;
+        spawnExplosion((Math.random() - 0.5) * 9, 1 + Math.random() * 7, bz + (Math.random() - 0.5) * 5, 1.5);
+      }
+      // 櫓が傾きながら沈んで崩れる
+      var k = Math.min(1, explosionT / 2.6);
+      bg.position.y = -7 * k * k;
+      bg.rotation.z = (explodedSide === 'enemy' ? 1 : -1) * 0.22 * k;
+      bg.rotation.x = (explodedSide === 'enemy' ? -1 : 1) * 0.12 * k;
+      camera.position.set(playerPos.x, 1.7, playerPos.z);
+      camera.rotation.set(pitch, yaw, 0);
+      updateBullets(dt);
+      syncMonsters(now, dt);
+      syncTurrets(dt);
+      syncBaseVisuals(dt, now);
+      updateFires(dt);
+      updateHud();
+      renderer.render(scene, camera);
+      if (explosionT >= 2.8) finishBattle();
       return;
     }
     if (!state.over) {
@@ -1858,9 +3218,12 @@
         playerPos.z += (-cos * f - sin * r) * sp;
         playerPos.x = Math.max(-14, Math.min(14, playerPos.x));
         playerPos.z = Math.max(-36, Math.min(36, playerPos.z));
+        // 建物・防衛システムの当たり判定（49回目）：中に入り込まず滑って回り込める
+        L.resolveCollisions(playerPos, L.PLAYER_RADIUS, L.collidersFor(state));
         L.setPlayerPos(state, playerPos.x, playerPos.z);
       }
       L.tick(state, dt);
+      processEvents();
       // 端ステアリング（ロックが使えない環境のフォールバック）：
       // マウスが画面の左右・上下の端（40px以内）にある間、その方向へ視点を
       // 回し続ける。端に近いほど速く回る。ロック無しでも無制限に回せる。
@@ -1886,7 +3249,7 @@
       if (aiTimer >= 1.5) {
         aiTimer = 0;
         if (state.player.alive && playerPos.z < 10) {
-          L.enemyShoot(state);
+          L.enemyShoot(state, shooter.position.x);
           var p = tracer.geometry.attributes.position.array;
           p[0] = shooter.position.x; p[1] = 2; p[2] = shooter.position.z;
           p[3] = playerPos.x; p[4] = 1.7; p[5] = playerPos.z;
@@ -1895,26 +3258,18 @@
           tracerUntil = now + 120;
         }
       }
-      // 敵AIの召喚：1〜2.5秒ごとに試行し、呼べる種類の中からランダムに
-      // 1種類出す。毎ティック最強固定だった頃は、無料設定と合わさって
-      // モンスターが増えすぎて重くなっていた。上限（1陣営15体）は
-      // game-logic.js の summon が守るので、ここでは選ぶだけ。
+      // 敵AIの召喚（47回目）：難易度ごとの間隔で試行し、ゴーレム／
+      // ワイバーン解放前はエネルギーを貯める（chooseSummonKind）。
       enemySummonTimer -= dt;
       if (enemySummonTimer <= 0) {
-        enemySummonTimer = 1 + Math.random() * 1.5;
-        var kinds = L.summonableKinds(state, 'enemy');
-        if (kinds.length) L.summon(state, 'enemy', kinds[Math.floor(Math.random() * kinds.length)]);
+        var dc = L.DIFFICULTIES[state.difficulty];
+        enemySummonTimer = dc.enemySummonMin + Math.random() * (dc.enemySummonMax - dc.enemySummonMin);
+        var ekind = L.chooseSummonKind(state, 'enemy');
+        if (ekind) L.summon(state, 'enemy', ekind);
       }
       if (now > tracerUntil) tracer.material.opacity = 0;
       // 射手は左右にうろうろ
       shooter.position.x = Math.sin(now / 900) * 6;
-      // 雨を降らせる
-      var rp = rain.geometry.attributes.position.array;
-      for (var i = 0; i < rainCount; i++) {
-        rp[i * 3 + 1] -= dt * 18;
-        if (rp[i * 3 + 1] < 0) rp[i * 3 + 1] = 30;
-      }
-      rain.geometry.attributes.position.needsUpdate = true;
       if (!state.player.alive) { playerPos.x = 0; playerPos.z = 32; }
     }
     camera.position.set(playerPos.x, 1.7, playerPos.z);
@@ -1929,23 +3284,22 @@
     // 姿勢（syncMonsters）を先に確定してから炎を出す。逆順だと炎の
     // 口元が1フレーム前の頭位置になり、突進中は根元が口からずれる。
     syncMonsters(now, dt);
+    syncTurrets(dt);
+    syncBaseVisuals(dt, now);
     updateFires(dt);
     updateHud();
-    if (state.over) {
+    if (state.over && screen === 'battle') {
       setAds(false);
-      document.exitPointerLock();
-      var t = { win: '勝ち！敵の本丸を壊したよ', lose: '負け…自軍の本丸が壊れたよ', draw: '引き分け' }[state.result];
-      document.getElementById('endTitle').textContent = t;
-      document.getElementById('endStats').textContent =
-        'Lv' + state.level + '　倒したモンスター ' + state.kills + '体　召喚 ' + state.summons + '回　' +
-        '自軍本丸 ' + Math.max(0, Math.round(state.base.own)) + '　敵本丸 ' + Math.max(0, Math.round(state.base.enemy));
-      document.getElementById('end').classList.remove('hidden');
-      refreshCursor(); // 終了画面ではカーソルを戻す
+      if (state.resultReason === 'baseDestroyed') beginExplosion();
+      else finishBattle();
     }
     renderer.render(scene, camera);
   }
   resetPlayer();
-  camera.position.set(0, 1.7, 32);
+  updateSetup();
+  updateDifficulty();
+  showScreen('title');
+  camera.position.set(0, 11, 46);
   requestAnimationFrame(loop);
 })();
 </script>
